@@ -43,7 +43,20 @@ No code work since 2026-10-07. M1 is finished, but none of it is on `main` yet.
 - **Gemini models checked 2026-11-23** (`models.list` with the owner's key, owner-requested, no generate calls): both `gemini-3.5-flash-lite` (primary) and `gemini-2.5-flash` (fallback) are still listed. Being listed doesn't prove a model answers: developers have reported 404s from listed 2.5 models, and Google's page lists a 2026-10-16 shutdown for `gemini-2.5-flash` that hasn't happened yet for this key.
   - Newer stable candidates: `gemini-3.5-flash`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash`. No Flash-Lite newer than 3.5 exists (only TTS variants).
   - Not usable for collected data: `*-latest` aliases (Google can swap the model behind them silently, which breaks §2.4), `*-preview` models, and the unannounced `gemini-4-*` codenames.
-  - Recommendation: replace the fallback with a 3.x Flash model in the M2 batch (§2.4: approval + version bump), after checking its free-tier daily limit in AI Studio.
+  - **Free-tier limits from AI Studio, 2026-11-23** (owner's snapshot; RPM / TPM / RPD, text models only):
+
+    | Model | RPM | TPM | RPD | Role |
+    |---|---|---|---|---|
+    | `gemini-3.5-flash-lite` | 15 | 250K | 500 | primary (matches the 500 RPD in Owner decisions) |
+    | `gemini-3.1-flash-lite` | 15 | 250K | 500 | **recommended fallback**: stable, own 500/day pool |
+    | `gemini-2.5-flash` | 5 | 250K | 20 | current fallback: covers only 5 full runs a day |
+    | `gemini-2.5-flash-lite` | 10 | 250K | 20 | |
+    | `gemini-3-flash`, `3.6-flash`, `3.8-flash` | 5 | 250K | 20 | too few calls for collection |
+    | `gemini-4-hydrogen` | 5 | 250K | 20 | codename; studies only (e.g. the consistency check) |
+    | `gemma-4-31b-it`, `gemma-4-26b-a4b-it` | 30 | 16K | 14.4K | unverified: 16K TPM may not fit a run, and JSON-schema support is untested |
+    | `gemini-3.5-flash`, `2.5-pro`, `3.1-pro`, other `gemini-4-*` | – | – | 0 / not listed | not on the free tier |
+
+  - Recommendation: replace the fallback with **`gemini-3.1-flash-lite`** in the M2 batch (§2.4: approval + version bump). It's the only stable model with a pool as big as the primary's, so a whole-day primary outage is still covered at the 30-minute schedule (192 calls/day). Store all four limits in `config.toml` with `limits_checked_on = "2026-11-23"`.
 - **No data is being collected yet.** `output_alpha/` holds 7 files from 2026-10-02 (legacy, warm-up). So `strategy_version` bumps are cheap until deployment, but every rule that should apply from day one of collection must be in place by `1.0`.
 
 ### Plan

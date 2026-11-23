@@ -4,7 +4,7 @@ Shared memory for every agent working on this repo (`AGENTS.md` §12). Newest fi
 
 ## 2026-11-23: a model in `models.list` may still not answer, and `-latest` aliases move
 - What: the key's `models.list` showed 49 generateContent models, including `-latest` aliases, previews and `gemini-4-*` codenames. Developers report 404s on `generateContent` for models that are still listed.
-- Rule: a model check must treat "listed" as necessary but not sufficient; confirm with the first real run's `models_used`. Never configure a `-latest` alias, preview or codename model: the model behind it can change without a config change, which breaks the strategy freeze (`AGENTS.md` §2.4).
+- Rule: a model check must treat "listed" as necessary but not sufficient; confirm with the first real run's `models_used`. Listed also doesn't mean usable for free: `gemini-3.5-flash` is listed but has no free-tier quota, so check the model's RPD in AI Studio before proposing it. Never configure a `-latest` alias, preview or codename model: the model behind it can change without a config change, which breaks the strategy freeze (`AGENTS.md` §2.4).
 - Source: conversation 2026-11-23, `TODO.md` §0.
 
 ## 2026-10-07: google-genai never retries by default, and passes timeouts through raw
