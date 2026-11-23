@@ -535,6 +535,7 @@ These answers (full text in section 4) are now built into the items below.
        recheck_every_days = 30
        ```
     2. **Count calls.** Keep a small file with calls per Pacific-time day (or a table, once SQLite is in). Before Agents 1 and 2 run, skip the cycle if the 4 calls would cross `daily_request_limit × (1 − safety_margin)`. After a daily-quota 429, stop calling until the reset instead of falling back on every agent.
+    2b. **Learn the real limit from 429s (added 2026-11-23).** A quota 429 carries a `google.rpc.QuotaFailure` detail with `quotaId` (e.g. a per-day free-tier ID), `quotaMetric` and `quotaValue` (the enforced limit). `agents._generate` already reads `RetryInfo` from the same `details`; also log these fields, and alert when `quotaValue` differs from `daily_request_limit`. Costs no extra calls and needs no new credentials. Reading limits through the Cloud Quotas API would need a service account (new credential, §2.8) and it's unconfirmed that free-tier Gemini limits appear there; scraping AI Studio needs a Google login and is fragile, so neither is planned.
     3. **Add a `check-setup` command**, run by hand and once a day by the scheduler (Phase 5). It should:
        - list the models your key can use (`client.models.list()`, the same call as `list_models.py`)
        - fail loudly if `primary_model` or `fallback_model` is no longer listed, so a shut-down model is caught before it breaks runs
