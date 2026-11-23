@@ -56,7 +56,7 @@ No code work since 2026-10-07. M1 is finished, but none of it is on `main` yet.
     | `gemma-4-31b-it`, `gemma-4-26b-a4b-it` | 30 | 16K | 14.4K | unverified: 16K TPM may not fit a run, and JSON-schema support is untested |
     | `gemini-3.5-flash`, `2.5-pro`, `3.1-pro`, other `gemini-4-*` | – | – | 0 / not listed | not on the free tier |
 
-  - Recommendation: replace the fallback with **`gemini-3.1-flash-lite`** in the M2 batch (§2.4: approval + version bump). It's the only stable model with a pool as big as the primary's, so a whole-day primary outage is still covered at the 30-minute schedule (192 calls/day). Store all four limits in `config.toml` with `limits_checked_on = "2026-11-23"`.
+  - **Done 2026-11-23** (owner approved): fallback is `gemini-3.1-flash-lite`, strategy 0.2, branch `feat/fallback-gemini-3.1-flash-lite`. Original recommendation: replace the fallback with **`gemini-3.1-flash-lite`** in the M2 batch (§2.4: approval + version bump). It's the only stable model with a pool as big as the primary's, so a whole-day primary outage is still covered at the 30-minute schedule (192 calls/day). Store all four limits in `config.toml` with `limits_checked_on = "2026-11-23"`.
 - **No data is being collected yet.** `output_alpha/` holds 7 files from 2026-10-02 (legacy, warm-up). So `strategy_version` bumps are cheap until deployment, but every rule that should apply from day one of collection must be in place by `1.0`.
 
 ### Plan

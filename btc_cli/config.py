@@ -184,4 +184,4 @@ RISK_PER_TRADE_PERCENT = _settings.risk_per_trade_percent
 # (owner decision 2026-10-07). "0.x" versions are warm-up data; "1.0" is the first official
 # version, once Phase 1 is complete. Records without it are legacy "0.0".
 SCHEMA_VERSION = 1
-STRATEGY_VERSION = "0.1"
+STRATEGY_VERSION = "0.2"

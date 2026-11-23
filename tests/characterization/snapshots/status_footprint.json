@@ -4,7 +4,7 @@
     "symbol": "BTC/USDT",
     "command_run": "status",
     "schema_version": 1,
-    "strategy_version": "0.1",
+    "strategy_version": "0.2",
     "exchange": "binance",
     "market_type": "spot",
     "timestamp_utc": "2026-10-01T12:00:00Z",

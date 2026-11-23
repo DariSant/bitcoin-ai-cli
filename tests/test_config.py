@@ -12,14 +12,15 @@ import pytest
 
 from btc_cli import config
 
-# The frozen values (AGENTS.md §2.4) as they were hardcoded before config.toml (strategy_version "0.1").
-FROZEN_0_1 = dict(
+# The frozen values (AGENTS.md §2.4) for strategy_version "0.2". 0.1 = the values hardcoded before
+# config.toml; 0.2 changed only the fallback model (gemini-2.5-flash -> gemini-3.1-flash-lite, owner 2026-11-23).
+FROZEN = dict(
     exchange_id="binance",
     market_type="spot",
     analysis_candles=200,
     resolution_candles=100,
     primary_model="gemini-3.5-flash-lite",
-    fallback_model="gemini-2.5-flash",
+    fallback_model="gemini-3.1-flash-lite",
     swing_lookback=20,
     volume_profile_bins=10,
     value_area_share=0.70,
@@ -43,27 +44,27 @@ def raw_settings() -> dict:
         return tomllib.load(f)
 
 
-def test_config_toml_holds_the_strategy_0_1_values():
+def test_config_toml_holds_the_frozen_strategy_values():
     """Strategy freeze guard (AGENTS.md §2.4).
 
     If this fails because a value in config.toml was changed on purpose, that change needs the
     owner's approval, a STRATEGY_VERSION bump and a CHANGELOG entry. Then update this test.
     """
-    assert config.STRATEGY_VERSION == "0.1"
+    assert config.STRATEGY_VERSION == "0.2"
     settings = dataclasses.asdict(config.load_settings())
-    assert {k: v for k, v in settings.items() if k not in NOT_FROZEN} == FROZEN_0_1
+    assert {k: v for k, v in settings.items() if k not in NOT_FROZEN} == FROZEN
 
 
 def test_every_setting_is_classified_as_frozen_or_not():
-    """A new setting must be added to FROZEN_0_1 or NOT_FROZEN, so the guard can't silently miss it."""
+    """A new setting must be added to FROZEN or NOT_FROZEN, so the guard can't silently miss it."""
     fields = {f.name for f in dataclasses.fields(config.Settings)}
-    assert fields == set(FROZEN_0_1) | NOT_FROZEN
-    assert not set(FROZEN_0_1) & NOT_FROZEN
+    assert fields == set(FROZEN) | NOT_FROZEN
+    assert not set(FROZEN) & NOT_FROZEN
 
 
 def test_module_constants_mirror_the_settings():
     assert (config.EXCHANGE_ID, config.MARKET_TYPE) == ("binance", "spot")
-    assert (config.PRIMARY_MODEL, config.FALLBACK_MODEL) == (FROZEN_0_1["primary_model"], FROZEN_0_1["fallback_model"])
+    assert (config.PRIMARY_MODEL, config.FALLBACK_MODEL) == (FROZEN["primary_model"], FROZEN["fallback_model"])
     assert config.RISK_USD == 100.0 and type(config.RISK_USD) is float
     assert config.VALUE_AREA_SHARE == 0.70
     assert config.ANALYSIS_MAX_AGE_SECONDS == 600

@@ -21,6 +21,7 @@ The plan of work still to do lives in [TODO.md](TODO.md); this file records what
 - **No skill-level description of the owner in the docs.** `AGENTS.md` §3 now just says to skip the basics and explain non-obvious design choices; the 2026-10-05 entry below was reworded to match. Approved by the owner in conversation.
 
 ### Changed
+- **Strategy 0.2: the Gemini fallback is now `gemini-3.1-flash-lite`** (was `gemini-2.5-flash`; branch `feat/fallback-gemini-3.1-flash-lite`). The free tier gives the old fallback 20 requests/day, so it could cover only 5 full runs if the primary failed; the new one has its own 500/day pool. Nothing else changes. `STRATEGY_VERSION` is `"0.2"`, so every new record says so; 0.x is still warm-up data. The strategy-freeze test now pins the 0.2 values, and the characterization snapshots changed only in the fallback name and the version. 190 tests pass; both `mock` commands print as before.
 - **`TODO.md` §0 status refreshed** after a six-week pause: PRs #42–#48 (M1) are open and stacked, the fallback Gemini model needs re-checking, and the next steps are listed with the owner decisions they need.
 
 ## 2026-10-07

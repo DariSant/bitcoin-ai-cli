@@ -96,7 +96,7 @@ def test_both_models_failing_returns_no_answer_and_logs_the_fallback_error(gemin
     gemini.script = [RuntimeError("primary down"), RuntimeError("fallback down")]
 
     assert ask(gemini) == (None, None)
-    assert "fallback model gemini-2.5-flash failed too" in caplog.text
+    assert f"fallback model {FALLBACK_MODEL} failed too" in caplog.text
     assert "fallback down" in caplog.text
 
 

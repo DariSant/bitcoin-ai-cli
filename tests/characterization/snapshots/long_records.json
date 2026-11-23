@@ -6,7 +6,7 @@
         "symbol": "BTC/USDT",
         "command_run": "analyze",
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "timestamp_utc": "2026-10-01T12:00:00Z",
@@ -19,7 +19,7 @@
         },
         "models_configured": {
           "primary": "gemini-3.5-flash-lite",
-          "fallback": "gemini-2.5-flash"
+          "fallback": "gemini-3.1-flash-lite"
         }
       },
       "raw_market_data": {
@@ -91,7 +91,7 @@
         "symbol": "BTC/USDT",
         "command_run": "analyze",
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "timestamp_utc": "2026-10-01T12:00:00Z",
@@ -104,7 +104,7 @@
         },
         "models_configured": {
           "primary": "gemini-3.5-flash-lite",
-          "fallback": "gemini-2.5-flash"
+          "fallback": "gemini-3.1-flash-lite"
         }
       },
       "raw_market_data": {
@@ -179,7 +179,7 @@
         "command_run": "operate",
         "strategy": "defensive",
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "timestamp_utc": "2026-10-01T12:01:00Z",
@@ -217,7 +217,7 @@
         "command_run": "operate",
         "strategy": "greedy",
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "timestamp_utc": "2026-10-01T12:01:00Z",
@@ -262,7 +262,7 @@
       "risk_reward_ratio": 1.94,
       "position_size_usd": 27392.74,
       "schema_version": 1,
-      "strategy_version": "0.1",
+      "strategy_version": "0.2",
       "exchange": "binance",
       "market_type": "spot",
       "strategy": "defensive",
@@ -288,7 +288,7 @@
       "risk_reward_ratio": 1.94,
       "position_size_usd": 27392.74,
       "schema_version": 1,
-      "strategy_version": "0.1",
+      "strategy_version": "0.2",
       "exchange": "binance",
       "market_type": "spot",
       "strategy": "greedy",
@@ -317,7 +317,7 @@
         "risk_reward_ratio": 1.94,
         "position_size_usd": 27392.74,
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "strategy": "defensive",
@@ -334,7 +334,7 @@
         "pnl_usd": 193.61,
         "close_timestamp": 1790857800.0,
         "resolved_at_utc": "2026-10-01T12:17:00Z",
-        "resolved_by_strategy_version": "0.1"
+        "resolved_by_strategy_version": "0.2"
       }
     ],
     "greedy": [
@@ -350,7 +350,7 @@
         "risk_reward_ratio": 1.94,
         "position_size_usd": 27392.74,
         "schema_version": 1,
-        "strategy_version": "0.1",
+        "strategy_version": "0.2",
         "exchange": "binance",
         "market_type": "spot",
         "strategy": "greedy",
@@ -367,7 +367,7 @@
         "pnl_usd": 193.61,
         "close_timestamp": 1790857800.0,
         "resolved_at_utc": "2026-10-01T12:17:00Z",
-        "resolved_by_strategy_version": "0.1"
+        "resolved_by_strategy_version": "0.2"
       }
     ]
   },

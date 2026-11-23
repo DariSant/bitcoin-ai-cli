@@ -26,7 +26,7 @@ max_attempts = 3               # 1 to 3; only temporary network errors are retri
 [gemini]  # [frozen]
 # The primary model is tried first; see [gemini_requests] for when a call switches to the fallback.
 primary_model = "gemini-3.5-flash-lite"
-fallback_model = "gemini-2.5-flash"
+fallback_model = "gemini-3.1-flash-lite"  # own 500 RPD free-tier pool (AI Studio, 2026-11-23); strategy 0.2
 
 [gemini_requests]  # not frozen: how calls are retried, not what the models are asked
 # Every attempt, including retries and fallback calls, counts against the daily quota (AGENTS.md §5).

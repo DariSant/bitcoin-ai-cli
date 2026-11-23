@@ -62,7 +62,7 @@ Each run moves through four stages:
 - Each agent gives a bias: `STRONGLY_BULLISH`, `BULLISH`, `NEUTRAL`, `BEARISH`, or `STRONGLY_BEARISH`.
 - **Model fallback:** every request goes to `gemini-3.5-flash-lite` first, with a 60-second timeout.
   - **Temporary problems** (server errors, timeouts, rate limits with a short wait) are retried, at most 3 attempts per model; every attempt counts against the daily quota.
-  - **If the model still fails**, or no longer exists, the call switches to `gemini-2.5-flash`. The switch is logged to `logs/system_health.log`, the rest of that run uses the backup model, and the run's data is saved to `output_beta/` instead of `output_alpha/`.
+  - **If the model still fails**, or no longer exists, the call switches to `gemini-3.1-flash-lite` (a separate free-tier pool of 500 requests/day). The switch is logged to `logs/system_health.log`, the rest of that run uses the backup model, and the run's data is saved to `output_beta/` instead of `output_alpha/`.
   - **A bad request, API key or permission** (HTTP 400/401/403) stops the run with exit code 1 instead, because the backup would fail the same way.
   - Every record names the model that answered each agent.
 

@@ -4,7 +4,7 @@
 │ Primary Model (gemini-3.5-flash-lite) is currently unreachable. │
 │ Issue: RuntimeError - primary unavailable                       │
 │                                                                 │
-│ Status: Instant failover to gemini-2.5-flash initiated.         │
+│ Status: Instant failover to gemini-3.1-flash-lite initiated.    │
 │ Routing: Diverting cycle data to output_beta/ to protect lake.  │
 ╰─────────────────────────────────────────────────────────────────╯
 ╭─────────────────────────── [Technical Analysis Agent] ───────────────────────────╮
