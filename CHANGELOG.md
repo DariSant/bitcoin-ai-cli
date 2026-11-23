@@ -15,6 +15,9 @@ The plan of work still to do lives in [TODO.md](TODO.md); this file records what
 ## 2026-11-23
 
 ### Decisions (owner)
+- **Gemini fallback becomes `gemini-3.1-flash-lite`.** The free tier gives `gemini-2.5-flash` only 20 requests/day (5 full runs), too few to cover a primary outage; `gemini-3.1-flash-lite` has its own 500/day pool, like the primary. A §2.4 change: `strategy_version` 0.2.
+- **Build `check-setup` now** (ahead of M3): checks that both models are still served, lists upgrade candidates, reminds when the quota numbers are stale, and logs the limit Google reports in a quota 429.
+- **AI Studio limits snapshot kept** as `research/results/gemini_quotas_2026-11-23.txt` (copied from AI Studio by the owner), the baseline for later checks.
 - **No skill-level description of the owner in the docs.** `AGENTS.md` §3 now just says to skip the basics and explain non-obvious design choices; the 2026-10-05 entry below was reworded to match. Approved by the owner in conversation.
 
 ### Changed
