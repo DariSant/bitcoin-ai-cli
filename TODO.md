@@ -104,7 +104,7 @@ When all eight are merged, set `strategy_version = "1.0"`: the first official ve
 6. **Gemini consistency check** (about 20 calls) before M2.5.
 7. **Approvals for M3:** the `check-setup` command, the log format change, removing the unused Gemini key check from `operate`, and keeping or removing `requests`.
 8. **Declare `httpx` in `pyproject.toml`?** `agents.py` now imports it to catch Gemini timeouts. Today it arrives with `google-genai`. Declaring it is safer, but it counts as adding a dependency (§4).
-9. **Gemini models:** choose the fallback replacement (see "Gemini models checked" above), and approve building `check-setup` (a new command) early, so model availability is checked on a schedule instead of by hand.
+9. ~~**Gemini models:** fallback replacement and `check-setup`~~ Approved and done 2026-11-23 (strategy 0.2; `feat/check-setup`). Still to decide: delete `list_models.py` now that `check-setup` covers it?
 
 ---
 
@@ -559,6 +559,7 @@ These answers (full text in section 4) are now built into the items below.
     4. **Schedule every 30 minutes** (see Owner decisions). Keep the existing "skip AI when both strategies have open trades" guard.
     5. Delete `list_models.py` once `check-setup` replaces it.
   - Confirm before relying on it: whether `models.list` counts toward the daily request quota (expected: it does not). Check the AI Studio usage page after running it a few times.
+  - Status (2026-11-23): parts done on branch `feat/check-setup`: `[gemini_quota]` in `config.toml` (per-model daily limits, `limits_checked_on`, `recheck_every_days`), 429 quota logging (2b), and `check-setup` (step 3: missing models, newer stable candidates, stale limits). Still open: the call counter and 90 % budget guard (step 2), the per-minute limit, the activity-gate date check (comes with the gate), alerts (Phase 5), and deleting `list_models.py` (step 5, needs owner approval).
   - Done when: limits live only in `config.toml`; a test shows the budget guard skipping a cycle at 90%; `check-setup` reports missing models, newer candidates and an out-of-date `limits_checked_on`.
 
 - [ ] **[P1] AI answers may vary a lot on identical data** — Suspected — Effort: S (setting) / M (measurement)

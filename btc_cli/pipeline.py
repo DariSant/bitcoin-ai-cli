@@ -9,12 +9,15 @@ import json
 import logging
 import os
 import pathlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+
+import httpx
 
 import typer
 from google import genai
 from rich import box
 from rich.panel import Panel
+from rich.table import Table
 
 from btc_cli import agents, config, data, ledger, storage, trade_operator
 from btc_cli.console import (
@@ -539,3 +542,70 @@ def run_analyze(symbol: str = 'BTC/USDT', run_def: bool = True, run_greed: bool 
         raise typer.Exit(code=1)
 
     return failed
+
+
+# --- check-setup ---
+
+def limits_age_days(checked_on: date, today: date) -> int:
+    """Days since the [gemini_quota] numbers were copied from AI Studio."""
+    return (today - checked_on).days
+
+
+def run_check_setup(today: date | None = None) -> bool:
+    """Check that both configured Gemini models are still served and the quota numbers are recent.
+
+    One model-listing call, no generation. Returns False on a problem that will break runs
+    (missing key, listing failed, a configured model gone); stale numbers and upgrade
+    candidates are warnings only.
+    """
+    today = today or datetime.now(timezone.utc).date()
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        console.print("[bold red]GEMINI_API_KEY is not set (.env).[/bold red]")
+        return False
+    try:
+        available = agents.list_generate_models(agents.make_client(api_key))
+    except (genai.errors.APIError, httpx.TransportError) as e:
+        logging.error("check-setup: listing Gemini models failed", exc_info=True)
+        console.print(f"[bold red]Could not list Gemini models: {type(e).__name__}. Details in error.log.[/bold red]")
+        return False
+
+    configured = [
+        ("primary", config.PRIMARY_MODEL, config.PRIMARY_DAILY_LIMIT),
+        ("fallback", config.FALLBACK_MODEL, config.FALLBACK_DAILY_LIMIT),
+    ]
+    table = Table(title=r"Gemini models (config.toml \[gemini])", box=box.ROUNDED)  # \[ : a literal bracket, not rich markup
+    table.add_column("Role")
+    table.add_column("Model", no_wrap=True)  # a cut-off model name is useless
+    table.add_column("Served")
+    table.add_column("Daily limit (config)")
+    table.add_column("Newer stable candidates", overflow="fold")
+    problems: list[str] = []
+    warnings: list[str] = []
+    for role, model, limit in configured:
+        served = model in available
+        if not served:
+            problems.append(f"The {role} model {model} is no longer served: choose a replacement (strategy change, AGENTS.md §2.4).")
+        candidates = agents.upgrade_candidates(available, model, exclude=[m for _, m, _ in configured])
+        if candidates:
+            warnings.append(f"Newer {role} candidates: {', '.join(candidates)}. Check their free-tier limit in AI Studio before proposing one.")
+        table.add_row(role, model, "[green]yes[/green]" if served else "[bold red]NO[/bold red]", str(limit), ", ".join(candidates) or "-")
+    console.print(table)
+
+    age = limits_age_days(config.LIMITS_CHECKED_ON, today)
+    if age > config.LIMITS_RECHECK_DAYS:
+        warnings.append(
+            f"The quota numbers were checked {age} days ago ({config.LIMITS_CHECKED_ON}). "
+            "Compare them with AI Studio > Rate limits, then update [gemini_quota] in config.toml."
+        )
+    else:
+        console.print(f"Quota numbers checked {config.LIMITS_CHECKED_ON} ({max(age, 0)} days ago; re-check every {config.LIMITS_RECHECK_DAYS}).")
+
+    for message in warnings:
+        console.print(f"[yellow]Warning: {message}[/yellow]")
+    for message in problems:
+        logging.error(f"check-setup: {message}")
+        console.print(f"[bold red]Problem: {message}[/bold red]")
+    if not problems:
+        console.print("[green]Setup OK.[/green]")
+    return not problems

@@ -20,6 +20,14 @@ The plan of work still to do lives in [TODO.md](TODO.md); this file records what
 - **AI Studio limits snapshot kept** as `research/results/gemini_quotas_2026-11-23.txt` (copied from AI Studio by the owner), the baseline for later checks.
 - **No skill-level description of the owner in the docs.** `AGENTS.md` §3 now just says to skip the basics and explain non-obvious design choices; the 2026-10-05 entry below was reworded to match. Approved by the owner in conversation.
 
+### Added
+- **`check-setup` command** (branch `feat/check-setup`; owner approved 2026-11-23). One Gemini model-listing call, no generation, no data written, no run lock.
+  - Fails (exit 1) when the primary or fallback model is no longer served, or the listing fails, so a shut-down model is caught before it breaks the scheduled runs.
+  - Lists newer **stable** models of the same family as upgrade candidates. `-latest` aliases, previews and codenames are never suggested: the model behind them can change without a config change (§2.4). Being suggested isn't approval: check the free-tier limit first, then propose.
+  - Warns when the new `[gemini_quota]` numbers (`primary_daily_limit`, `fallback_daily_limit`, both 500; `limits_checked_on = 2026-11-23`; `recheck_every_days = 30`) are older than the re-check interval. Not frozen.
+  - **Quota 429s are logged:** the `QuotaFailure` in the error (`quotaId`, `quotaValue`) goes to `error.log`, with a note when a per-day limit differs from `config.toml`. Retry and fallback behaviour is unchanged.
+  - Verified live on 2026-11-23: both models served, no newer candidates, exit 0. 20 new tests (210 in total); the `commands` table snapshot gained the new row.
+
 ### Changed
 - **Strategy 0.2: the Gemini fallback is now `gemini-3.1-flash-lite`** (was `gemini-2.5-flash`; branch `feat/fallback-gemini-3.1-flash-lite`). The free tier gives the old fallback 20 requests/day, so it could cover only 5 full runs if the primary failed; the new one has its own 500/day pool. Nothing else changes. `STRATEGY_VERSION` is `"0.2"`, so every new record says so; 0.x is still warm-up data. The strategy-freeze test now pins the 0.2 values, and the characterization snapshots changed only in the fallback name and the version. 190 tests pass; both `mock` commands print as before.
 - **`TODO.md` §0 status refreshed** after a six-week pause: PRs #42–#48 (M1) are open and stacked, the fallback Gemini model needs re-checking, and the next steps are listed with the owner decisions they need.

@@ -2,6 +2,11 @@
 
 Shared memory for every agent working on this repo (`AGENTS.md` §12). Newest first. Keep each lesson short: date, what happened, the rule, and the source.
 
+## 2026-11-23: two Windows/rich traps when writing files and tables
+- What: `Path.write_text` (and `open(..., "w")`) on Windows turns `\n` into `\r\n`, so a helper script silently converted LF files to CRLF. In rich, a title like `"config.toml [gemini]"` lost `[gemini]`, because rich read it as markup.
+- Rule: when a script rewrites repo files, use `write_bytes` or `newline="\n"`, and put the script in a file or a quoted heredoc so `\n` escapes survive. Escape literal brackets in rich text as `\[` (in a raw string) or with `rich.markup.escape`, and assert the bracket in a test.
+- Source: branch `feat/check-setup`.
+
 ## 2026-11-23: a model in `models.list` may still not answer, and `-latest` aliases move
 - What: the key's `models.list` showed 49 generateContent models, including `-latest` aliases, previews and `gemini-4-*` codenames. Developers report 404s on `generateContent` for models that are still listed.
 - Rule: a model check must treat "listed" as necessary but not sufficient; confirm with the first real run's `models_used`. Listed also doesn't mean usable for free: `gemini-3.5-flash` is listed but has no free-tier quota, so check the model's RPD in AI Studio before proposing it. Never configure a `-latest` alias, preview or codename model: the model behind it can change without a config change, which breaks the strategy freeze (`AGENTS.md` §2.4).

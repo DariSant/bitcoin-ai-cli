@@ -34,6 +34,15 @@ timeout_seconds = 60           # one request; a hung call can't block a schedule
 max_attempts = 3               # per model per call: 1 to 3 (AGENTS.md §5 allows at most 3)
 max_retry_wait_seconds = 60    # a 429 asking to wait longer than this falls back at once (daily quota used up)
 
+[gemini_quota]  # not frozen: what Google allows, copied by hand from AI Studio; it changes no trade
+# The Gemini API can't report these numbers: read them in AI Studio (Rate limits) and update
+# limits_checked_on. `check-setup` warns when that date is older than recheck_every_days, and a
+# quota error (429) whose limit differs from these values is logged to error.log.
+primary_daily_limit = 500      # requests per day for [gemini] primary_model
+fallback_daily_limit = 500     # requests per day for [gemini] fallback_model
+limits_checked_on = 2026-11-23 # a TOML date, no quotes; snapshot: research/results/gemini_quotas_2026-11-23.txt
+recheck_every_days = 30
+
 [indicators]  # [frozen]
 # EMA 34/89/144, RSI 13/47, VMA 20 and ATR 14 are not settings: their lengths are part of the
 # field names (ema_34, rsi_13, ...) that the prompts and records use.

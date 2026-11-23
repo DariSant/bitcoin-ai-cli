@@ -149,9 +149,11 @@ To add a new library later, always use `uv add <library>` (for example `uv add n
 
 ### Settings (`config.toml`)
 
-Every non-secret setting lives in `config.toml` in the project folder: the exchange and market, the AI models and how their calls are retried (`[gemini_requests]`), candle counts, indicator settings, and the Operator's risk numbers. The program checks it at start-up and stops with a one-line message naming any missing or impossible value (for example `[operator] risk_usd must be greater than 0`).
+Every non-secret setting lives in `config.toml` in the project folder: the exchange and market, the AI models and how their calls are retried (`[gemini_requests]`), the free-tier limits copied from AI Studio (`[gemini_quota]`), candle counts, indicator settings, and the Operator's risk numbers. The program checks it at start-up and stops with a one-line message naming any missing or impossible value (for example `[operator] risk_usd must be greater than 0`).
 
 Sections marked `[frozen]` decide which trades are taken or how they are scored. Changing one splits the paper-trading data into a new strategy version, so it needs the owner's approval, a `STRATEGY_VERSION` bump in `btc_cli/config.py` and a `CHANGELOG.md` entry. A test (`tests/test_config.py`) fails on any change to remind you. Your API key never goes in `config.toml`; it stays in `.env`.
+
+**Gemini limits (`[gemini_quota]`).** The Gemini API can't report your quota, so the daily limits for the two models are copied by hand from AI Studio → Rate limits, with the date you looked (`limits_checked_on`, a TOML date without quotes). `check-setup` warns when that date is older than `recheck_every_days`. When a call hits a quota (HTTP 429), the limit Google reports is written to `error.log`, with a note if it differs from `config.toml`.
 
 ---
 
@@ -167,11 +169,12 @@ Every command starts with `uv run app.py`. `SYMBOL` is optional and defaults to 
 | `auto` | Runs the full pipeline: `status` → `analyze` → `operate`. | `[SYMBOL]` `--def` `--greed` |
 | `mock` | Sends a test file from `mock_json/` straight to the Operator to check the math. **No AI or internet needed.** | `FILENAME` |
 | `ask` | Asks Gemini any free-form question. | `"QUESTION"` |
+| `check-setup` | Checks that both configured Gemini models are still served, lists newer stable models as upgrade candidates, and warns when the `[gemini_quota]` numbers are out of date. One model-listing call to Gemini, **no AI generation**, writes no data. Exits 1 if a model is gone or the listing fails. | none |
 | `commands` | Shows a table of all commands. | none |
 
 `--def` runs only the Defensive strategy and `--greed` runs only the Greedy one. Leave both off to run both. Passing both at once gives an error.
 
-**One run at a time.** `status`, `analyze`, `operate` and `auto` take a lock on the data folder (`run.lock`). If another of these is still running, for example a scheduled run and a manual one, the second one prints who holds the lock, does nothing, and exits with code 3. The operating system releases the lock as soon as the first run ends, even if it crashed, so you never need to delete `run.lock`. `mock`, `ask` and `commands` don't take the lock.
+**One run at a time.** `status`, `analyze`, `operate` and `auto` take a lock on the data folder (`run.lock`). If another of these is still running, for example a scheduled run and a manual one, the second one prints who holds the lock, does nothing, and exits with code 3. The operating system releases the lock as soon as the first run ends, even if it crashed, so you never need to delete `run.lock`. `mock`, `ask`, `check-setup` and `commands` don't take the lock.
 
 **Exit codes:** `0` success · `1` an error, including a damaged ledger or history file, or neither AI model answering · `2` wrong command-line usage · `3` another run is in progress, nothing was done.
 
@@ -195,6 +198,9 @@ uv run app.py mock mock_long.json
 
 # Ask the AI a question
 uv run app.py ask "What does RSI measure?"
+
+# Check the AI models and quota numbers (run it now and then; daily on the server later)
+uv run app.py check-setup
 
 # Built-in help for any command
 uv run app.py analyze --help
@@ -302,7 +308,7 @@ A mock file must contain: `verdict`, `account_balance_usdt`, `risk_per_trade_per
 | `btc_cli/` | The application package. `cli.py`: commands. `pipeline.py`: the status / analyze / operate / mock flows. `data.py`: exchange data. `indicators.py`: EMAs, RSI, ATR, volume profile. `agents.py`: Gemini prompts and model fallback. `trade_operator.py`: entry, stop, target and size math. `ledger.py`: WIN/LOSS and PnL. `storage.py`: every file the tool writes. `console.py`: terminal panels. `config.py`: loads and checks `config.toml`. `logging_setup.py`: error log |
 | `tests/` | Offline tests (`uv run pytest`); `tests/characterization/` holds the behaviour snapshots, `tests/fixtures/` the saved candles |
 | `mock_json/` | Sample trade payloads for the `mock` command |
-| `list_models.py` | Helper that prints every Gemini model your API key can use |
+| `list_models.py` | Helper that prints every Gemini model your API key can use (`check-setup` now covers this) |
 | `pyproject.toml` / `uv.lock` | Library list and exact pinned versions, managed by uv |
 | `AGENTS.md` | Instructions for AI coding assistants working on this repo |
 | `CHANGELOG.md` | **Record of every change and decision**, newest first. Read this to see what changed and why. |

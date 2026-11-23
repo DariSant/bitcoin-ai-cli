@@ -36,6 +36,7 @@ NOT_FROZEN = {
     "data_dir",
     "exchange_timeout_seconds", "exchange_max_attempts",
     "gemini_timeout_seconds", "gemini_max_attempts", "gemini_max_retry_wait_seconds",
+    "primary_daily_limit", "fallback_daily_limit", "limits_checked_on", "limits_recheck_days",
 }
 
 
@@ -96,6 +97,9 @@ def test_an_int_is_accepted_where_a_float_is_expected():
         ("gemini_requests", "max_attempts", 0, "at least 1"),
         ("gemini_requests", "timeout_seconds", 0, "greater than 0"),
         ("gemini_requests", "max_retry_wait_seconds", -1, "at least 0"),
+        ("gemini_quota", "primary_daily_limit", 0, "greater than 0"),
+        ("gemini_quota", "recheck_every_days", 0, "greater than 0"),
+        ("gemini_quota", "limits_checked_on", "2026-11-23", "must be a date without quotes"),
     ],
 )
 def test_impossible_values_are_rejected_with_a_clear_message(section, key, value, message):
@@ -104,6 +108,12 @@ def test_impossible_values_are_rejected_with_a_clear_message(section, key, value
     with pytest.raises(config.ConfigError, match=message) as raised:
         config.parse_settings(raw)
     assert f"[{section}] {key}" in str(raised.value)
+
+
+def test_the_quota_check_date_is_a_toml_date():
+    from datetime import date
+
+    assert type(config.LIMITS_CHECKED_ON) is date
 
 
 def test_a_missing_value_is_named():

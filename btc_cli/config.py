@@ -7,6 +7,7 @@ tests rebind these names, and the output_beta fallback rebinds BASE_DIR.
 import os
 import tomllib
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,10 @@ class Settings:
     gemini_timeout_seconds: int
     gemini_max_attempts: int
     gemini_max_retry_wait_seconds: int
+    primary_daily_limit: int
+    fallback_daily_limit: int
+    limits_checked_on: date
+    limits_recheck_days: int
     swing_lookback: int
     volume_profile_bins: int
     value_area_share: float
@@ -47,7 +52,7 @@ class Settings:
     risk_per_trade_percent: float
 
 
-_KIND_NAMES = {int: "a whole number", float: "a number", str: "text in quotes"}
+_KIND_NAMES = {int: "a whole number", float: "a number", str: "text in quotes", date: "a date without quotes, e.g. 2026-11-23"}
 
 
 def _value(raw: dict[str, Any], section: str, key: str, kind: type) -> Any:
@@ -91,6 +96,10 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         gemini_timeout_seconds=_in_range(raw, "gemini_requests", "timeout_seconds", int, 0),
         gemini_max_attempts=_in_range(raw, "gemini_requests", "max_attempts", int, 1, 3, low_inclusive=True),
         gemini_max_retry_wait_seconds=_in_range(raw, "gemini_requests", "max_retry_wait_seconds", int, 0, low_inclusive=True),
+        primary_daily_limit=_in_range(raw, "gemini_quota", "primary_daily_limit", int, 0),
+        fallback_daily_limit=_in_range(raw, "gemini_quota", "fallback_daily_limit", int, 0),
+        limits_checked_on=_value(raw, "gemini_quota", "limits_checked_on", date),
+        limits_recheck_days=_in_range(raw, "gemini_quota", "recheck_every_days", int, 0),
         swing_lookback=_in_range(raw, "indicators", "swing_lookback", int, 0),
         volume_profile_bins=_in_range(raw, "indicators", "volume_profile_bins", int, 0),
         value_area_share=_in_range(raw, "indicators", "value_area_share", float, 0, 1),
@@ -163,6 +172,12 @@ FALLBACK_MODEL = _settings.fallback_model
 GEMINI_TIMEOUT_SECONDS = _settings.gemini_timeout_seconds
 GEMINI_MAX_ATTEMPTS = _settings.gemini_max_attempts
 GEMINI_MAX_RETRY_WAIT_SECONDS = _settings.gemini_max_retry_wait_seconds
+
+# [gemini_quota]
+PRIMARY_DAILY_LIMIT = _settings.primary_daily_limit
+FALLBACK_DAILY_LIMIT = _settings.fallback_daily_limit
+LIMITS_CHECKED_ON = _settings.limits_checked_on
+LIMITS_RECHECK_DAYS = _settings.limits_recheck_days
 
 # [indicators]
 SWING_LOOKBACK = _settings.swing_lookback

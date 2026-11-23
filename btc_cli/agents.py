@@ -5,6 +5,7 @@ import logging
 import re
 import time
 import typing
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -101,6 +102,45 @@ def _retry_delay(error: errors.APIError) -> float | None:
         return None
 
 
+def quota_violations(details: typing.Any) -> list[dict]:
+    """The violations of every google.rpc.QuotaFailure inside an error's details (quotaId, quotaValue, ...)."""
+    found: list[dict] = []
+
+    def walk(node: typing.Any) -> None:
+        if isinstance(node, dict):
+            if str(node.get("@type", "")).endswith("google.rpc.QuotaFailure"):
+                found.extend(v for v in node.get("violations", []) if isinstance(v, dict))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(details)
+    return found
+
+
+def _configured_daily_limit(model: str) -> int | None:
+    limits = {config.FALLBACK_MODEL: config.FALLBACK_DAILY_LIMIT, config.PRIMARY_MODEL: config.PRIMARY_DAILY_LIMIT}
+    return limits.get(model)
+
+
+def _log_quota_error(error: errors.APIError, model: str, agent_name: str) -> None:
+    """Log the limit Google says it enforced, so a quietly changed free-tier limit gets noticed."""
+    configured = _configured_daily_limit(model)
+    for violation in quota_violations(error.details):
+        quota_id = str(violation.get("quotaId", "unknown"))
+        value = violation.get("quotaValue")
+        message = f"{agent_name}: {model} hit Gemini quota {quota_id} (limit {value})"
+        try:
+            differs = "PerDay" in quota_id and configured is not None and int(str(value)) != configured
+        except ValueError:
+            differs = False
+        if differs:
+            message += f"; config.toml [gemini_quota] says {configured}: check AI Studio and update it"
+        logging.error(message)
+
+
 def _generate(client: genai.Client, model: str, prompt: str, config_dict: dict | None, agent_name: str) -> str:
     """One model's answer, retrying temporary failures; raises the last error when it gives up.
 
@@ -114,6 +154,7 @@ def _generate(client: genai.Client, model: str, prompt: str, config_dict: dict |
             return response.text
         except errors.APIError as e:
             if e.code == 429:
+                _log_quota_error(e, model, agent_name)
                 wait = _retry_delay(e)
                 wait = 2.0 ** attempt if wait is None else wait
                 if wait > config.GEMINI_MAX_RETRY_WAIT_SECONDS:
@@ -356,3 +397,41 @@ Volume Agent Report:
 --- CURRENT 15m MARKET DATA (For Context) ---
 Price: ${data_15m.get('price', 0)}
 """
+
+
+# --- Model availability (check-setup) ---
+
+# Stable text models only: "-latest" aliases, previews and codenames never match, because Google can
+# change the model behind them without a config change (AGENTS.md §2.4).
+_STABLE_MODEL = re.compile(r"^gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)$")
+
+
+def list_generate_models(client: genai.Client) -> list[str]:
+    """Names of the models this key may call generateContent on (one listing call, no generation)."""
+    names = []
+    for model in client.models.list():
+        if "generateContent" in (model.supported_actions or []):
+            names.append(model.name.removeprefix("models/"))
+    return sorted(names)
+
+
+def _stable_version(name: str) -> tuple[tuple[int, ...], str] | None:
+    match = _STABLE_MODEL.match(name)
+    if not match:
+        return None
+    return tuple(int(part) for part in match.group(1).split(".")), match.group(2)
+
+
+def upgrade_candidates(available: Iterable[str], current: str, exclude: Iterable[str] = ()) -> list[str]:
+    """Stable models of the same family as `current` (e.g. flash-lite) with a higher version, newest first."""
+    parsed = _stable_version(current)
+    if parsed is None:
+        return []
+    version, family = parsed
+    skip = set(exclude) | {current}
+    newer = []
+    for name in set(available) - skip:
+        other = _stable_version(name)
+        if other and other[1] == family and other[0] > version:
+            newer.append((other[0], name))
+    return [name for _, name in sorted(newer, reverse=True)]

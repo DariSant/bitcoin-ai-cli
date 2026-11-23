@@ -173,6 +173,13 @@ def ask(question: str):
         raise typer.Exit(code=1)
 
 
+@app.command("check-setup")
+def check_setup_command():
+    """Check that the configured Gemini models are still served and the quota numbers are recent (no AI calls)."""
+    if not pipeline.run_check_setup():
+        raise typer.Exit(code=1)
+
+
 @app.command(name="commands", help="Displays a matrix of all executable commands and their variables.")
 def commands_command():
     """
@@ -212,6 +219,11 @@ def commands_command():
         "ask",
         "Ask the AI model a question and print the response.",
         r"\[question]"
+    )
+    table.add_row(
+        "check-setup",
+        "Check the configured Gemini models are still served and the quota numbers are recent. No AI calls.",
+        "None"
     )
     table.add_row(
         "commands",
