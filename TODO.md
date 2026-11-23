@@ -20,23 +20,27 @@ Line numbers refer to `app.py` unless another file is named.
 
 ---
 
-## 0. Status and next steps (reviewed 2026-10-07)
+## 0. Status and next steps (reviewed 2026-11-23)
 
 Sections 1–4 below are the original audit of 2026-10-04, kept for its evidence. Their "What I ran" notes describe the code at that time (1 test, everything in `app.py`). This section is the current picture.
 
 ### Where we are
 
+No code work since 2026-10-07. M1 is finished, but none of it is on `main` yet.
+
 | Phase | Done | Open | Notes |
 |---|---|---|---|
-| 0 Foundations | 2 / 2 | 0 | Characterization tests and the `btc_cli/` split are on `main`. |
-| 1 Correctness | 1 / 21 | 20 | Record versioning is on `main`. Everything else changes trades or scoring, so it needs owner approval and `strategy_version` bumps (§2.4). |
-| 2 Robustness | 5 / 14 | 9 | Model-name fix, damaged files, atomic writes and the run lock are done (the last three are waiting in PRs). |
-| 3 Maintainability | 2 / 9 | 7 | `config.toml` and project-root paths are done (in PRs). The money logic is already partly separated by the split. |
+| 0 Foundations | 2 / 2 | 0 | On `main`. |
+| 1 Correctness | 2 / 21 | 19 | Record versioning (on `main`) and `mock` math (PR #47). The rest is the M2 batch: every item changes trades or scoring, so each needs plan approval and a `strategy_version` bump (§2.4). |
+| 2 Robustness | 9 / 14 | 5 | On `main`: model name, damaged files, atomic writes, run lock. In PRs: AI-failure exit code, Gemini errors, reply validation, Binance retries, analysis selection. |
+| 3 Maintainability | 3 / 9 | 6 | `config.toml` and project-root paths on `main`; `.gitattributes` in PR #42. |
 | 4 Evaluation | 0 / 5 | 5 | Nothing yet. |
 | 5 Deployment | 0 / 9 | 9 | Starts after Phases 1–3. |
 
-- **Tests:** 137 offline tests, including snapshots of today's behaviour, unit tests for the Operator, ledger, storage and config, a strategy-freeze guard on `config.toml`, and a guard that fails the run if a test touches real data.
-- **Waiting for the owner to merge**, in this order: #39 (safe storage; re-lands #35, which merged into a dead branch), #36 (`config.toml`), #37 (paths), #38 (run lock). All four target `main`.
+- **Tests (verified 2026-11-23 on the tip of the PR stack):** 190 offline tests pass, and `mock mock_long.json` / `mock_short.json` succeed.
+- **Waiting for the owner to merge: PRs #42 → #48, in that order.** They are stacked: each branch contains the one before it, so each diff is reviewable on its own, and merging #48 alone would also land the rest.
+- **Stale local branch:** `docs/remove-status-report` is superseded (its content reached `main` another way). Delete it if you agree; agents don't delete branches without approval.
+- **Fallback model needs a check:** sources disagree on whether `gemini-2.5-flash` (the `[gemini]` fallback) has a shutdown date that has already passed (one listed 2026-10-16). Checking needs a live call (`list_models.py`, owner-run, §2.7). If it's gone, replacing it is a §2.4 change that needs approval and a version bump; it can go into the M2 batch.
 - **No data is being collected yet.** `output_alpha/` holds 7 files from 2026-10-02 (legacy, warm-up). So `strategy_version` bumps are cheap until deployment, but every rule that should apply from day one of collection must be in place by `1.0`.
 
 ### Plan
@@ -76,7 +80,7 @@ When all eight are merged, set `strategy_version = "1.0"`: the first official ve
 
 ### Decisions needed from the owner
 
-1. **Merge** #39 → #36 → #37 → #38.
+1. **Merge** #42 → #48 (M1). (#36–#39 were merged on 2026-10-07.)
 2. **Approve the M2 order.** Each step's detailed plan still comes for approval before it is coded.
 3. **Review `synthetic_data/PLAN.md`.** Steps 1–2 are needed for M2.2.
 4. **Add a non-AI baseline strategy from day one?** Recommended: same Operator and rules, direction from a plain rule or a coin flip, no Gemini calls. It is the only fair way to tell whether the AI adds anything, and it must run over the same period as the AI strategies. This is a §2.4 change, so it would join the M2 batch.
@@ -84,6 +88,7 @@ When all eight are merged, set `strategy_version = "1.0"`: the first official ve
 6. **Gemini consistency check** (about 20 calls) before M2.5.
 7. **Approvals for M3:** the `check-setup` command, the log format change, removing the unused Gemini key check from `operate`, and keeping or removing `requests`.
 8. **Declare `httpx` in `pyproject.toml`?** `agents.py` now imports it to catch Gemini timeouts. Today it arrives with `google-genai`. Declaring it is safer, but it counts as adding a dependency (§4).
+9. **Check that both Gemini models are still served** (`uv run list_models.py`, one owner-run call). If the fallback is gone, approve its replacement as part of M2.
 
 ---
 

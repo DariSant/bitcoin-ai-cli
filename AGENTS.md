@@ -72,7 +72,7 @@ These rules cannot be broken without explicit owner approval in the current conv
 
 ## 3. Communication
 
-* The owner has intermediate Python experience. Skip the basics; briefly explain non-obvious design choices and their trade-offs.
+* Skip the basics; briefly explain non-obvious design choices and their trade-offs.
 * Give exact, copy-pasteable commands, labelled by environment: **PowerShell** (local Windows) or **bash** (Oracle server).
 * Separate what you verified (ran it, read the code) from what you assume.
 * If you notice a problem outside the current task, report it and add it to `TODO.md`. Don't fix it silently.

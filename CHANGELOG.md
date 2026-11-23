@@ -12,6 +12,14 @@ The plan of work still to do lives in [TODO.md](TODO.md); this file records what
 
 ---
 
+## 2026-11-23
+
+### Decisions (owner)
+- **No skill-level description of the owner in the docs.** `AGENTS.md` §3 now just says to skip the basics and explain non-obvious design choices; the 2026-10-05 entry below was reworded to match. Approved by the owner in conversation.
+
+### Changed
+- **`TODO.md` §0 status refreshed** after a six-week pause: PRs #42–#48 (M1) are open and stacked, the fallback Gemini model needs re-checking, and the next steps are listed with the owner decisions they need.
+
 ## 2026-10-07
 
 ### Fixed
@@ -164,7 +172,7 @@ The plan of work still to do lives in [TODO.md](TODO.md); this file records what
 ## 2026-10-05
 
 ### Decisions (owner)
-- **New agent instructions.** The revised `NEW_AGENTS.md` replaces the old `AGENTS.md`, which is deleted. The file keeps the name `AGENTS.md`, so AI assistants keep finding it. The owner's Python level is now described as **intermediate** (was "very little coding experience"), so explanations skip the basics.
+- **New agent instructions.** The revised `NEW_AGENTS.md` replaces the old `AGENTS.md`, which is deleted. The file keeps the name `AGENTS.md`, so AI assistants keep finding it. Explanations skip the basics.
 - **Strategy freeze.** Anything that changes which trades are taken or how they are scored needs approval and a `strategy_version` bump, and each version is analyzed separately. Data recorded before Phase 1 is complete is warm-up data and is left out of results (`AGENTS.md` §2.4).
 - **The `app.py` split moves earlier.** It now happens before any other code work (new Phase 0 in `TODO.md`), with no change in behaviour, after tests that record today's behaviour. This replaces the 2026-10-04 plan to split only after Phases 1–2.
 - **Trade resolution must be precise, not worst case.** When one candle touches both the stop and the target, the tool must find out which came first from tick-level trade data, instead of assuming the stop. If the data can't be obtained, the trade is marked `UNRESOLVED` and left out of results, never guessed. (`TODO.md`, Phase 1 same-candle item.)
