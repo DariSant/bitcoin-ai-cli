@@ -40,7 +40,10 @@ No code work since 2026-10-07. M1 is finished, but none of it is on `main` yet.
 - **Tests (verified 2026-11-23 on the tip of the PR stack):** 190 offline tests pass, and `mock mock_long.json` / `mock_short.json` succeed.
 - **Waiting for the owner to merge: PRs #42 → #48, in that order.** They are stacked: each branch contains the one before it, so each diff is reviewable on its own, and merging #48 alone would also land the rest.
 - **Stale local branch:** `docs/remove-status-report` is superseded (its content reached `main` another way). Delete it if you agree; agents don't delete branches without approval.
-- **Fallback model needs a check:** sources disagree on whether `gemini-2.5-flash` (the `[gemini]` fallback) has a shutdown date that has already passed (one listed 2026-10-16). Checking needs a live call (`list_models.py`, owner-run, §2.7). If it's gone, replacing it is a §2.4 change that needs approval and a version bump; it can go into the M2 batch.
+- **Gemini models checked 2026-11-23** (`models.list` with the owner's key, owner-requested, no generate calls): both `gemini-3.5-flash-lite` (primary) and `gemini-2.5-flash` (fallback) are still listed. Being listed doesn't prove a model answers: developers have reported 404s from listed 2.5 models, and Google's page lists a 2026-10-16 shutdown for `gemini-2.5-flash` that hasn't happened yet for this key.
+  - Newer stable candidates: `gemini-3.5-flash`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash`. No Flash-Lite newer than 3.5 exists (only TTS variants).
+  - Not usable for collected data: `*-latest` aliases (Google can swap the model behind them silently, which breaks §2.4), `*-preview` models, and the unannounced `gemini-4-*` codenames.
+  - Recommendation: replace the fallback with a 3.x Flash model in the M2 batch (§2.4: approval + version bump), after checking its free-tier daily limit in AI Studio.
 - **No data is being collected yet.** `output_alpha/` holds 7 files from 2026-10-02 (legacy, warm-up). So `strategy_version` bumps are cheap until deployment, but every rule that should apply from day one of collection must be in place by `1.0`.
 
 ### Plan
@@ -88,7 +91,7 @@ When all eight are merged, set `strategy_version = "1.0"`: the first official ve
 6. **Gemini consistency check** (about 20 calls) before M2.5.
 7. **Approvals for M3:** the `check-setup` command, the log format change, removing the unused Gemini key check from `operate`, and keeping or removing `requests`.
 8. **Declare `httpx` in `pyproject.toml`?** `agents.py` now imports it to catch Gemini timeouts. Today it arrives with `google-genai`. Declaring it is safer, but it counts as adding a dependency (§4).
-9. **Check that both Gemini models are still served** (`uv run list_models.py`, one owner-run call). If the fallback is gone, approve its replacement as part of M2.
+9. **Gemini models:** choose the fallback replacement (see "Gemini models checked" above), and approve building `check-setup` (a new command) early, so model availability is checked on a schedule instead of by hand.
 
 ---
 

@@ -2,6 +2,11 @@
 
 Shared memory for every agent working on this repo (`AGENTS.md` §12). Newest first. Keep each lesson short: date, what happened, the rule, and the source.
 
+## 2026-11-23: a model in `models.list` may still not answer, and `-latest` aliases move
+- What: the key's `models.list` showed 49 generateContent models, including `-latest` aliases, previews and `gemini-4-*` codenames. Developers report 404s on `generateContent` for models that are still listed.
+- Rule: a model check must treat "listed" as necessary but not sufficient; confirm with the first real run's `models_used`. Never configure a `-latest` alias, preview or codename model: the model behind it can change without a config change, which breaks the strategy freeze (`AGENTS.md` §2.4).
+- Source: conversation 2026-11-23, `TODO.md` §0.
+
 ## 2026-10-07: google-genai never retries by default, and passes timeouts through raw
 - What: `HttpOptions.retry_options` is `None` unless set, which means a single attempt. Timeouts and connection errors arrive as raw `httpx` exceptions (`httpx.TransportError`), not `errors.APIError`. A 429's wait is in `error.details` as `RetryInfo.retryDelay` (e.g. `'17s'`).
 - Rule: keep retries in one place, `agents._generate`. Don't also set the SDK's `retry_options`, or the attempts multiply against the daily quota. In tests, `FakeGemini.sleeps` records retry waits instead of sleeping.
