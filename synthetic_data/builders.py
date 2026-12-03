@@ -145,6 +145,22 @@ def _write_json(path: Path, data: Any) -> None:
         f.write("\n")
 
 
+def _load_liq_gz(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    if not path.exists():
+        return rows
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            rows.append({
+                "timestamp": int(row["ts_ms"]),
+                "sumOpenInterestValue": float(row["sumOpenInterestValue"]),
+                "longShortRatio": float(row["longShortRatio"]),
+                "buySellRatio": float(row["buySellRatio"]),
+            })
+    return rows
+
+
 def write_dataset(
     out_dir: Path,
     candles_1m: list[list],
@@ -154,6 +170,8 @@ def write_dataset(
     events: list[dict[str, Any]] | None = None,
     meta: dict[str, Any] | None = None,
     expected: dict[str, Any] | None = None,
+    liq_15m_rows: list[dict[str, Any]] | None = None,
+    liq_4h_rows: list[dict[str, Any]] | None = None,
 ) -> Path:
     """Write a complete reproducible synthetic dataset or scenario folder."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -174,6 +192,22 @@ def write_dataset(
             writer.writerow(["ts_ms", "rate"])
             for row in funding:
                 writer.writerow([int(row["timestamp"]), row["fundingRate"]])
+    for fname, liq_rows in (("liq_15m.csv.gz", liq_15m_rows), ("liq_4h.csv.gz", liq_4h_rows)):
+        if liq_rows is not None:
+            sorted_liq = sorted(liq_rows, key=lambda r: int(r["timestamp"] if "timestamp" in r else r["ts_ms"]))
+            _write_gz_csv(
+                out_dir / fname,
+                ["ts_ms", "sumOpenInterestValue", "longShortRatio", "buySellRatio"],
+                [
+                    [
+                        int(r["timestamp"] if "timestamp" in r else r["ts_ms"]),
+                        float(r["sumOpenInterestValue"]),
+                        float(r["longShortRatio"]),
+                        float(r["buySellRatio"]),
+                    ]
+                    for r in sorted_liq
+                ],
+            )
     _write_json(out_dir / "events.json", events or [])
     _write_json(out_dir / "meta.json", meta or {})
     if expected is not None:
@@ -229,6 +263,8 @@ def load_dataset(ds_dir: Path) -> dict[str, Any]:
         "candles_1m": candles_1m,
         "trades": trades,
         "funding": funding,
+        "liq_15m": _load_liq_gz(ds_dir / "liq_15m.csv.gz"),
+        "liq_4h": _load_liq_gz(ds_dir / "liq_4h.csv.gz"),
         "events": events,
         "meta": meta,
         "expected": expected,

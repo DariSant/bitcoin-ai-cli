@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitcoin AI CLI — Out-of-Sample Replay Report (v0.3)</title>
+<style>
+  :root {
+    --paper: #F7F5F0;
+    --surface: #FFFFFF;
+    --inset: #FAF8F4;
+    --rule: #E2DDD5;
+    --ink: #161618;
+    --muted: #5C5A55;
+    --pos: #0F766E;
+    --pos-bg: #ECFDF5;
+    --neg: #B42318;
+    --neg-bg: #FEF2F2;
+    --warn: #B45309;
+    --warn-bg: #FFFBEB;
+    --blue: #1D4ED8;
+    --blue-bg: #EFF6FF;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .provenance-bar {
+    background: var(--ink);
+    color: #EAE6DF;
+    padding: 8px 24px;
+    font-family: var(--mono);
+    font-size: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid #2E2D2A;
+  }
+  .container {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+  }
+  header.memo-head {
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 20px;
+    margin-bottom: 24px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-size: 30px;
+    font-weight: 600;
+    margin: 0 0 8px;
+    letter-spacing: -0.01em;
+  }
+  .subhead {
+    color: var(--muted);
+    margin: 0;
+    max-width: 78ch;
+  }
+  .badges-row {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    border: 1px solid var(--rule);
+    background: var(--inset);
+    color: var(--ink);
+    border-radius: 3px;
+  }
+  .badge-pass { background: var(--pos-bg); color: var(--pos); border-color: #A7F3D0; }
+  .badge-neg { background: var(--neg-bg); color: var(--neg); border-color: #FECACA; }
+  .badge-warn { background: var(--warn-bg); color: var(--warn); border-color: #FDE68A; }
+  .badge-blue { background: var(--blue-bg); color: var(--blue); border-color: #BFDBFE; }
+  .badge-neutral { background: var(--inset); color: var(--muted); }
+
+  .banner-warn {
+    background: var(--warn-bg);
+    color: var(--warn);
+    border: 1px solid #FDE68A;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    margin-bottom: 32px;
+  }
+  .kpi-cell {
+    background: var(--surface);
+    padding: 14px 16px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .kpi-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    margin: 4px 0;
+  }
+  .kpi-note { font-size: 12px; color: var(--muted); }
+
+  section { margin-bottom: 36px; }
+  h2 {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--rule);
+  }
+  h3 {
+    font-family: var(--sans);
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin: 20px 0 10px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 16px;
+  }
+  .chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+  }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 14px 16px;
+  }
+  .chart-title { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  .chart-cap { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .chart-svg { width: 100%; height: auto; display: block; }
+  .axis-label { font-family: var(--mono); font-size: 10px; fill: var(--muted); }
+  .series-label { font-family: var(--mono); font-size: 10px; font-weight: 600; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    font-size: 13px;
+  }
+  th, td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--inset);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  tr.delta-row { background: var(--inset); font-weight: 500; }
+  .num {
+    text-align: right;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .mono-sm { font-family: var(--mono); font-size: 11px; }
+  .muted { color: var(--muted); }
+  .pos { color: var(--pos); }
+  .neg { color: var(--neg); }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    gap: 16px;
+  }
+  .flip-list { display: grid; gap: 10px; }
+  .flip-card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 12px 14px;
+  }
+  .flip-head {
+    margin-bottom: 8px;
+    font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .flip-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .flip-grid p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+  .liq-note {
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--inset);
+    border: 1px solid var(--rule);
+    font-size: 12px;
+    color: var(--ink);
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 12px;
+  }
+  .filters select, .filters input[type="search"] {
+    font-family: var(--sans);
+    font-size: 13px;
+    padding: 5px 8px;
+    border: 1px solid var(--rule);
+    background: var(--inset);
+    color: var(--ink);
+  }
+  .filter-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ink);
+    cursor: pointer;
+    user-select: none;
+  }
+  tr.inspect-row { cursor: pointer; }
+  tr.inspect-row:hover { background: var(--inset); }
+  tr.drawer-row { background: var(--inset); }
+  .drawer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    padding: 8px 4px;
+  }
+  .drawer-box {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .drawer-box h4 {
+    margin: 0 0 6px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  @media (max-width: 720px) {
+    .chart-grid, .two-col, .flip-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="provenance-bar">
+  <span>REAL HISTORICAL OUT-OF-SAMPLE REPLAY · NEVER MIX WITH LIVE output_alpha/</span>
+  <span>GEN=binanceusdm_public_history | SEED=None | BARS=129599 (1m) | STRATEGY=v0.3</span>
+</div>
+<div class="container">
+  <header class="memo-head">
+    <div class="kicker">Bitcoin AI CLI · Out-of-Sample Historical Replay Audit</div>
+    <h1>Out-of-Sample Historical Replay Audit Report</h1>
+    <p class="subhead">
+      Walk-forward and replay audit over public historical BTC/USDT:USDT perpetual data (dates stripped from prompts), testing Activity Gate, Operator math, 1m+tick+funding resolution, and Gemini model behavior. Generated 2026-12-03 22:08 UTC.
+    </p>
+    <div class="badges-row">
+      <span class="badge badge-blue">LIVE GEMINI EVALUATION (37 LIVE CALLS, 24 CACHED)</span>
+      <span class="badge badge-pass">Liquidation Feed: REAL_BINANCE_FAPI</span>
+      <span class="badge">Window: 2026-09-04T20:07:00Z .. 2026-12-03T20:05:00Z</span>
+      <span class="badge">Schema Compliance: 100.0%</span>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi-cell">
+      <div class="kpi-label">Null Expectancy Check</div>
+      <div class="kpi-value">4/4 PASS</div>
+      <div class="kpi-note">Random avg R: -0.233 vs -0.141 cost drag</div>
+    </div>
+    <div class="kpi-cell">
+      <div class="kpi-label">Dataset Realism</div>
+      <div class="kpi-value">8/9 PASS</div>
+      <div class="kpi-note">Tails, GARCH clustering &amp; UTC volume</div>
+    </div>
+    <div class="kpi-cell">
+      <div class="kpi-label">Activity Gate Filter</div>
+      <div class="kpi-value">15.4%</div>
+      <div class="kpi-note">1176/1390 slots active</div>
+    </div>
+    <div class="kpi-cell">
+      <div class="kpi-label">Defensive Selectivity</div>
+      <div class="kpi-value">41.7% SIT</div>
+      <div class="kpi-note">3 opened / 12 states</div>
+    </div>
+    <div class="kpi-cell">
+      <div class="kpi-label">Greedy Selectivity</div>
+      <div class="kpi-value">0.0% SIT</div>
+      <div class="kpi-note">9 opened / 12 states</div>
+    </div>
+    <div class="kpi-cell">
+      <div class="kpi-label">Golden Tier Agreement</div>
+      <div class="kpi-value">0.0%</div>
+      <div class="kpi-note">tier_0 vs tier_3_wide (4 states)</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>1. Dataset Realism Verification (Synthetic vs. BTC USDT-M Baseline)</h2>
+    <table>
+      <thead>
+        <tr><th>Empirical Property</th><th class="num">Measured Synthetic</th><th class="num">Baseline Target</th><th>Check</th></tr>
+      </thead>
+      <tbody><tr><td>1m Return Volatility (%)</td><td class='num'>0.0624%</td><td class='num muted'>0.03% – 0.18%</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>15m Return Volatility (%)</td><td class='num'>0.2364%</td><td class='num muted'>0.12% – 0.65%</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>4H Return Volatility (%)</td><td class='num'>0.9917%</td><td class='num muted'>0.45% – 2.50%</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>Tail Fatness (Excess Kurtosis)</td><td class='num'>31.68</td><td class='num muted'>&gt;= 1.0</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>Volatility Clustering (|ret| AC1)</td><td class='num'>0.373</td><td class='num muted'>&gt;= 0.05</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>Volume-Move Correlation</td><td class='num'>0.562</td><td class='num muted'>&gt;= 0.10</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>UTC Diurnal Volume Peak/Trough</td><td class='num'>3.57x</td><td class='num muted'>&gt;= 1.30x</td><td><span class='badge badge-pass'>PASS</span></td></tr>
+<tr><td>Median Wick Ratio (%)</td><td class='num'>0.0146%</td><td class='num muted'>0.02% – 0.20%</td><td><span class='badge badge-warn'>WARN</span></td></tr>
+<tr><td>8H Funding Mean / Std (bps)</td><td class='num'>+0.49 / 0.36 bps</td><td class='num muted'>std &lt;= 6.0 bps</td><td><span class='badge badge-pass'>PASS</span></td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>2. Layer 1 Mechanical Walk-Forward Backtest (0 Gemini Calls)</h2>
+    <p class="muted">Zero-look-ahead 30m walk-forward running real Indicators, Activity Gate, Operator, and 1m+tick+funding Resolution on edgeless data. Passing requires average R to match negative cost drag within 3 SE.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Stand-In Rule</th><th class="num">Trades</th><th class="num">Win Rate</th>
+          <th class="num">Avg R ± SE</th><th class="num">Null Target</th><th class="num">Net PnL</th>
+          <th class="num">Max DD</th><th class="num">PF</th><th class="num">Op. Rej.</th><th>Null Test</th>
+        </tr>
+      </thead>
+      <tbody><tr><td><strong>always long</strong></td><td class='num'>83</td><td class='num'>12.2%</td><td class='num'>-0.590 ± 0.151</td><td class='num muted'>-0.155</td><td class='num neg'>$-3,924.77</td><td class='num'>39.25%</td><td class='num'>0.33</td><td class='num'>77</td><td><span class='badge badge-pass'>PASS</span></td></tr><tr><td><strong>always short</strong></td><td class='num'>63</td><td class='num'>39.6%</td><td class='num'>+0.264 ± 0.203</td><td class='num muted'>-0.144</td><td class='num pos'>$+1,711.75</td><td class='num'>6.83%</td><td class='num'>1.43</td><td class='num'>99</td><td><span class='badge badge-pass'>PASS</span></td></tr><tr><td><strong>ema cross</strong></td><td class='num'>62</td><td class='num'>25.0%</td><td class='num'>-0.230 ± 0.176</td><td class='num muted'>-0.144</td><td class='num neg'>$-1,381.73</td><td class='num'>15.45%</td><td class='num'>0.68</td><td class='num'>110</td><td><span class='badge badge-pass'>PASS</span></td></tr><tr><td><strong>seeded random</strong></td><td class='num'>76</td><td class='num'>25.0%</td><td class='num'>-0.233 ± 0.174</td><td class='num muted'>-0.141</td><td class='num neg'>$-1,698.06</td><td class='num'>23.21%</td><td class='num'>0.71</td><td class='num'>65</td><td><span class='badge badge-pass'>PASS</span></td></tr></tbody>
+    </table>
+
+    <div class="chart-grid">
+      <div class="chart-card">
+        <div class="chart-title">Compounding Virtual Equity ($10,000 Start, 3x Leverage Cap)</div>
+        <div class="chart-cap">Edgeless mechanical rules drift gently downward solely by taker fees, slippage, and funding.</div>
+        <svg viewBox="0 0 580 260" class="chart-svg" role="img" aria-label="Equity curves"><line x1="58" y1="18.0" x2="488" y2="18.0" stroke="#ECE7DF" stroke-width="1"/><text x="50" y="21.0" text-anchor="end" class="axis-label">$12,388</text><line x1="58" y1="71.0" x2="488" y2="71.0" stroke="#ECE7DF" stroke-width="1"/><text x="50" y="74.0" text-anchor="end" class="axis-label">$10,641</text><line x1="58" y1="124.0" x2="488" y2="124.0" stroke="#ECE7DF" stroke-width="1"/><text x="50" y="127.0" text-anchor="end" class="axis-label">$8,893</text><line x1="58" y1="177.0" x2="488" y2="177.0" stroke="#ECE7DF" stroke-width="1"/><text x="50" y="180.0" text-anchor="end" class="axis-label">$7,146</text><line x1="58" y1="230.0" x2="488" y2="230.0" stroke="#ECE7DF" stroke-width="1"/><text x="50" y="233.0" text-anchor="end" class="axis-label">$5,399</text><line x1="58" y1="90.4" x2="488" y2="90.4" stroke="#9B968E" stroke-width="1" stroke-dasharray="4 4"/><path d="M 58.0 90.4 L 60.6 94.1 L 61.0 98.0 L 62.1 101.8 L 62.3 105.6 L 69.6 101.0 L 82.7 104.7 L 83.9 108.3 L 84.2 111.8 L 84.7 115.2 L 89.1 118.4 L 98.8 121.5 L 113.7 121.3 L 137.7 124.3 L 138.1 127.6 L 143.2 118.1 L 153.8 121.3 L 156.4 124.7 L 172.3 124.7 L 184.4 128.1 L 184.7 131.4 L 185.4 134.6 L 186.2 137.8 L 186.5 140.9 L 191.7 144.0 L 192.4 147.0 L 193.4 149.9 L 193.8 152.9 L 194.0 155.7 L 194.4 158.5 L 195.1 161.2 L 195.7 163.9 L 208.2 166.5 L 208.9 169.1 L 215.5 171.7 L 216.0 174.3 L 219.4 176.9 L 219.7 179.4 L 220.2 181.7 L 222.0 184.0 L 226.8 174.7 L 242.1 176.1 L 256.7 176.3 L 260.2 178.7 L 274.2 181.2 L 275.1 183.6 L 289.9 181.9 L 290.3 184.4 L 292.3 186.7 L 295.6 189.1 L 303.8 191.5 L 304.1 193.8 L 304.3 196.1 L 305.9 198.3 L 306.3 200.5 L 307.7 197.3 L 311.3 199.4 L 311.6 201.5 L 317.1 192.1 L 332.6 191.9 L 347.2 184.2 L 350.4 186.4 L 354.5 188.7 L 354.9 191.0 L 368.6 193.2 L 374.6 195.5 L 376.0 197.7 L 376.6 199.9 L 378.2 196.4 L 395.7 195.9 L 405.8 198.2 L 420.7 198.2 L 431.3 200.4 L 432.5 202.8 L 434.3 197.8 L 439.2 200.0 L 439.4 202.2 L 440.3 204.5 L 450.2 206.6 L 452.6 208.8 L 454.9 204.1 L 472.5 205.1 L 478.7 207.3 L 484.3 209.5" fill="none" stroke="#1D4ED8" stroke-width="1.8"/><text x="490.3" y="212.5" class="series-label" fill="#1D4ED8">always long ($6,075)</text><path d="M 58.0 90.4 L 62.2 79.8 L 63.9 83.8 L 64.9 87.4 L 66.8 91.3 L 69.3 95.0 L 69.6 98.7 L 83.9 93.2 L 102.1 92.7 L 117.1 92.1 L 137.7 86.6 L 141.2 90.3 L 143.1 94.1 L 156.4 84.7 L 157.3 88.6 L 172.3 87.5 L 173.4 91.0 L 183.1 84.4 L 186.5 72.7 L 193.8 67.2 L 199.0 71.1 L 200.3 74.8 L 208.2 66.9 L 219.4 61.0 L 222.3 55.9 L 223.2 59.6 L 226.9 63.3 L 241.8 57.9 L 244.8 61.6 L 259.7 61.3 L 274.4 54.3 L 289.6 54.5 L 303.8 48.9 L 311.6 42.7 L 317.1 46.5 L 317.4 50.3 L 329.8 54.1 L 340.4 57.9 L 346.9 61.7 L 347.2 65.5 L 348.5 56.3 L 366.1 53.2 L 376.0 44.6 L 378.1 48.3 L 378.8 52.1 L 379.5 55.9 L 382.4 59.7 L 397.2 59.0 L 398.2 62.9 L 402.0 66.7 L 405.8 59.4 L 424.0 57.8 L 431.3 51.4 L 434.3 55.2 L 437.3 59.2 L 439.3 50.0 L 449.9 43.9 L 456.8 47.7 L 460.9 51.7 L 462.2 55.6 L 464.3 49.5 L 469.2 43.2 L 475.0 47.0 L 484.3 38.5" fill="none" stroke="#B42318" stroke-width="1.8"/><text x="490.3" y="41.5" class="series-label" fill="#B42318">always short ($11,712)</text><path d="M 58.0 90.4 L 60.6 94.1 L 61.0 98.0 L 62.1 101.8 L 63.9 105.5 L 64.9 108.9 L 69.6 104.4 L 82.7 108.0 L 83.9 111.6 L 102.1 111.1 L 117.1 110.5 L 137.7 105.4 L 141.2 108.9 L 143.1 112.4 L 156.4 103.6 L 157.3 107.2 L 172.3 106.2 L 173.4 109.6 L 176.7 112.9 L 177.0 116.3 L 183.1 119.8 L 186.5 109.4 L 193.8 104.6 L 199.0 107.9 L 200.3 111.3 L 208.2 104.3 L 219.4 99.0 L 222.3 94.5 L 223.2 97.8 L 226.9 101.1 L 241.8 96.3 L 244.8 99.6 L 259.7 99.3 L 260.2 102.5 L 264.7 105.6 L 274.1 99.9 L 289.6 100.0 L 290.3 103.5 L 303.8 97.9 L 311.6 92.5 L 317.1 95.8 L 317.4 99.1 L 329.8 102.3 L 346.0 101.3 L 354.3 104.6 L 369.2 101.2 L 379.4 104.3 L 382.4 107.6 L 397.2 108.5 L 405.9 111.8 L 420.7 111.7 L 431.3 106.3 L 434.3 109.4 L 437.3 112.8 L 439.2 115.9 L 439.4 119.2 L 440.3 122.4 L 450.2 125.5 L 456.8 128.3 L 460.9 131.3 L 469.2 134.3 L 478.7 137.3 L 488.0 132.3" fill="none" stroke="#0F766E" stroke-width="1.8"/><text x="494.0" y="135.3" class="series-label" fill="#0F766E">ema cross ($8,618)</text><path d="M 58.0 90.4 L 62.2 79.8 L 63.9 83.8 L 64.9 87.4 L 66.8 91.3 L 69.3 95.0 L 84.1 89.7 L 84.2 93.5 L 84.7 97.1 L 89.1 100.5 L 104.0 101.0 L 118.6 102.4 L 137.7 97.1 L 138.1 100.7 L 143.2 95.9 L 157.7 91.3 L 172.9 86.9 L 173.4 90.7 L 183.1 84.0 L 184.6 87.8 L 185.4 91.5 L 193.4 86.7 L 195.1 82.1 L 195.7 85.8 L 208.2 89.1 L 219.4 83.6 L 219.7 87.1 L 220.2 90.6 L 222.0 94.0 L 226.8 80.7 L 241.8 75.6 L 256.4 75.8 L 260.2 79.4 L 264.6 74.0 L 274.1 77.4 L 289.6 77.5 L 292.1 81.2 L 292.4 84.8 L 304.1 79.8 L 304.3 83.3 L 305.9 86.8 L 311.6 81.2 L 317.1 65.8 L 317.4 69.5 L 329.8 73.0 L 340.4 76.6 L 346.9 71.8 L 347.2 75.4 L 348.5 66.5 L 350.4 70.1 L 354.5 73.8 L 354.9 77.3 L 368.6 80.8 L 374.6 84.3 L 376.0 87.8 L 376.6 91.3 L 378.1 94.5 L 378.8 97.8 L 382.4 101.0 L 397.2 100.4 L 398.2 103.8 L 400.7 107.0 L 405.7 110.3 L 405.8 113.6 L 420.7 113.5 L 431.3 116.8 L 434.3 119.8 L 437.3 123.0 L 439.3 117.8 L 450.2 120.9 L 452.6 124.1 L 454.9 127.0 L 456.8 130.0 L 460.9 133.0 L 469.2 136.0 L 478.7 139.0 L 484.3 141.9" fill="none" stroke="#5C5A55" stroke-width="1.8" stroke-dasharray="5 3"/><text x="490.3" y="147.3" class="series-label" fill="#5C5A55">seeded random ($8,302)</text></svg>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Net R-Multiple Distribution (Null Baseline)</div>
+        <div class="chart-cap">Verifies losses stay bounded near -1R (plus cost drag) and upside winners extend cleanly.</div>
+        <svg viewBox="0 0 580 260" class="chart-svg" role="img" aria-label="R-multiple histogram"><line x1="46" y1="226.0" x2="560" y2="226.0" stroke="#ECE7DF" stroke-width="1"/><text x="40" y="229.0" text-anchor="end" class="axis-label">0</text><line x1="46" y1="123.0" x2="560" y2="123.0" stroke="#ECE7DF" stroke-width="1"/><text x="40" y="126.0" text-anchor="end" class="axis-label">26</text><line x1="46" y1="20.0" x2="560" y2="20.0" stroke="#ECE7DF" stroke-width="1"/><text x="40" y="23.0" text-anchor="end" class="axis-label">51</text><line x1="232.9" y1="20" x2="232.9" y2="226" stroke="#161618" stroke-width="1" stroke-dasharray="3 3"/><rect x="49.0" y="226.0" width="40.7" height="0.0" fill="#B42318" opacity="0.82"/><text x="46.0" y="241" text-anchor="middle" class="axis-label">-2.0</text><rect x="95.7" y="20.0" width="40.7" height="206.0" fill="#B42318" opacity="0.82"/><text x="92.7" y="241" text-anchor="middle" class="axis-label">-1.5</text><rect x="142.5" y="226.0" width="40.7" height="0.0" fill="#B42318" opacity="0.82"/><text x="139.5" y="241" text-anchor="middle" class="axis-label">-1.0</text><rect x="189.2" y="209.8" width="40.7" height="16.2" fill="#B42318" opacity="0.82"/><text x="186.2" y="241" text-anchor="middle" class="axis-label">-0.5</text><rect x="235.9" y="217.9" width="40.7" height="8.1" fill="#0F766E" opacity="0.82"/><text x="232.9" y="241" text-anchor="middle" class="axis-label">0.0</text><rect x="282.6" y="226.0" width="40.7" height="0.0" fill="#0F766E" opacity="0.82"/><text x="279.6" y="241" text-anchor="middle" class="axis-label">0.5</text><rect x="329.4" y="222.0" width="40.7" height="4.0" fill="#0F766E" opacity="0.82"/><text x="326.4" y="241" text-anchor="middle" class="axis-label">1.0</text><rect x="376.1" y="173.5" width="40.7" height="52.5" fill="#0F766E" opacity="0.82"/><text x="373.1" y="241" text-anchor="middle" class="axis-label">1.5</text><rect x="422.8" y="222.0" width="40.7" height="4.0" fill="#0F766E" opacity="0.82"/><text x="419.8" y="241" text-anchor="middle" class="axis-label">2.0</text><rect x="469.5" y="222.0" width="40.7" height="4.0" fill="#0F766E" opacity="0.82"/><text x="466.5" y="241" text-anchor="middle" class="axis-label">2.5</text><rect x="516.3" y="213.9" width="40.7" height="12.1" fill="#0F766E" opacity="0.82"/><text x="513.3" y="241" text-anchor="middle" class="axis-label">3.0</text><text x="560" y="30" text-anchor="end" class="series-label" fill="#5C5A55">seeded_random: mean = -0.233R (n=76)</text></svg>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">MAE vs. MFE Trade Excursion Profile</div>
+        <div class="chart-cap">Green = WIN, Crimson = LOSS, Amber = 24h TIME_EXIT. Confirms realistic stop-floor spacing.</div>
+        <svg viewBox="0 0 580 260" class="chart-svg" role="img" aria-label="MAE vs MFE scatter"><line x1="50" y1="226.0" x2="560" y2="226.0" stroke="#ECE7DF" stroke-width="1"/><text x="44" y="229.0" text-anchor="end" class="axis-label">0.0%</text><text x="50.0" y="241" text-anchor="middle" class="axis-label">0.0%</text><line x1="50" y1="122.0" x2="560" y2="122.0" stroke="#ECE7DF" stroke-width="1"/><text x="44" y="125.0" text-anchor="end" class="axis-label">3.7%</text><text x="305.0" y="241" text-anchor="middle" class="axis-label">3.7%</text><line x1="50" y1="18.0" x2="560" y2="18.0" stroke="#ECE7DF" stroke-width="1"/><text x="44" y="21.0" text-anchor="end" class="axis-label">7.4%</text><text x="560.0" y="241" text-anchor="middle" class="axis-label">7.4%</text><line x1="50.0" y1="226.0" x2="560.0" y2="18.0" stroke="#9B968E" stroke-width="1" stroke-dasharray="4 4"/><circle cx="100.5" cy="215.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="84.2" cy="221.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="83.5" cy="216.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="89.4" cy="225.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="104.0" cy="158.1" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="94.2" cy="199.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="102.0" cy="219.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="96.3" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="96.7" cy="215.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="126.6" cy="190.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="142.9" cy="206.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="82.4" cy="204.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="152.2" cy="223.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="98.0" cy="224.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="70.4" cy="165.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="110.7" cy="203.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="148.1" cy="212.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="226.0" r="3.1" fill="#5C5A55" fill-opacity="0.65"/><circle cx="97.1" cy="182.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="98.3" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="91.3" cy="218.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="98.7" cy="219.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="105.6" cy="209.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="100.5" cy="203.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="119.8" cy="220.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="111.5" cy="221.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="112.5" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="102.6" cy="222.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="128.7" cy="222.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="115.9" cy="218.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="160.4" cy="214.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="159.3" cy="140.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="113.3" cy="202.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="117.9" cy="193.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="110.0" cy="221.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="126.1" cy="184.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="117.5" cy="219.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="163.5" cy="211.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="171.1" cy="202.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="114.0" cy="81.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="180.2" cy="206.2" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="95.6" cy="165.9" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="134.8" cy="178.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="140.1" cy="166.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="133.2" cy="216.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="103.0" cy="157.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="124.0" cy="214.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="151.8" cy="201.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="116.8" cy="191.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.8" cy="188.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="114.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="133.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="132.5" cy="203.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="129.7" cy="225.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="70.7" cy="166.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="252.2" cy="213.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="157.1" cy="222.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="123.9" cy="36.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="228.7" cy="164.3" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="79.3" cy="56.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="215.0" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="137.2" cy="206.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="155.9" cy="222.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="176.0" cy="205.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="133.1" cy="207.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="137.6" cy="212.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="130.4" cy="207.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="59.7" cy="139.2" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="88.3" cy="161.4" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="131.6" cy="160.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="99.7" cy="161.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="186.1" cy="222.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="108.2" cy="216.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="63.4" cy="151.5" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="138.8" cy="221.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="106.3" cy="225.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="135.5" cy="222.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="135.6" cy="163.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="109.5" cy="188.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="89.8" cy="157.5" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="171.2" cy="182.9" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="116.0" cy="184.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="114.8" cy="191.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="74.7" cy="167.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="88.8" cy="221.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="105.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="87.5" cy="216.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="101.4" cy="204.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="126.3" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="75.4" cy="171.4" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="78.6" cy="179.9" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="81.7" cy="215.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="67.5" cy="171.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="102.4" cy="221.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="91.7" cy="204.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="147.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="90.9" cy="195.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="59.8" cy="174.6" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="118.4" cy="223.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="80.1" cy="181.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="70.0" cy="152.2" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="53.3" cy="142.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="110.4" cy="224.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.7" cy="218.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="137.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="107.5" cy="110.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="72.2" cy="107.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="165.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="158.0" cy="172.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="67.5" cy="160.5" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="152.5" cy="207.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="87.9" cy="178.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="78.0" cy="142.4" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="154.5" cy="178.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="119.9" cy="112.2" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="135.0" cy="111.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="210.8" cy="188.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="173.8" cy="223.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="145.3" cy="143.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="144.9" cy="191.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="177.4" cy="208.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="128.5" cy="181.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="139.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="79.2" cy="128.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="70.7" cy="131.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="188.6" cy="182.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="161.2" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="130.5" cy="216.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="127.5" cy="206.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="86.3" cy="183.6" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="150.4" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="119.8" cy="215.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="51.9" cy="161.4" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="103.4" cy="184.9" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="58.3" cy="170.5" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="187.2" cy="197.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.6" cy="206.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="62.6" cy="162.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="122.1" cy="164.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="172.0" cy="167.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="115.1" cy="213.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="117.9" cy="221.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="60.9" cy="174.4" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="58.8" cy="168.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="163.9" cy="213.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="56.2" cy="156.1" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="100.5" cy="215.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="84.2" cy="221.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="83.5" cy="216.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="88.8" cy="221.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="105.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="104.0" cy="158.1" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="94.2" cy="199.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="102.0" cy="219.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="78.6" cy="179.9" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="81.7" cy="215.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="67.5" cy="171.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="102.4" cy="221.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="91.7" cy="204.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="147.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="90.9" cy="195.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="59.8" cy="174.6" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="118.4" cy="223.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="116.2" cy="222.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="92.7" cy="220.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="97.0" cy="210.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="70.0" cy="152.2" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="53.3" cy="142.0" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="110.4" cy="224.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.7" cy="218.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="137.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="107.5" cy="110.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="72.2" cy="107.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="165.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="158.0" cy="172.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="67.5" cy="160.5" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="152.5" cy="207.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="87.9" cy="178.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="164.9" cy="219.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="184.8" cy="220.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="67.1" cy="166.6" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="154.5" cy="178.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="124.2" cy="214.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="92.5" cy="114.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="135.0" cy="111.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="210.8" cy="188.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="173.8" cy="223.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="145.3" cy="143.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="78.9" cy="164.2" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="133.4" cy="78.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="62.7" cy="147.0" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="181.2" cy="136.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="127.5" cy="206.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="154.0" cy="211.2" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="137.9" cy="148.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="99.7" cy="161.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="58.3" cy="170.5" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="187.2" cy="197.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.6" cy="206.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="138.8" cy="221.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="106.3" cy="225.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="135.5" cy="222.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="135.6" cy="163.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="195.6" cy="176.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="115.1" cy="213.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="170.0" cy="198.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="116.5" cy="184.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="134.4" cy="144.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="74.7" cy="167.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="86.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="105.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="87.5" cy="216.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="101.4" cy="204.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="105.3" cy="155.6" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="96.3" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="96.7" cy="215.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="126.6" cy="190.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="99.1" cy="188.1" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="83.6" cy="214.5" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="67.5" cy="171.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="98.0" cy="224.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="71.4" cy="177.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="105.6" cy="167.2" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="101.1" cy="179.4" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="93.0" cy="219.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="79.1" cy="181.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="94.9" cy="217.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="91.3" cy="218.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="66.5" cy="147.4" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="50.0" cy="137.7" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="104.8" cy="223.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="217.8" cy="165.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="107.5" cy="110.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="117.5" cy="219.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="144.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="144.7" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="114.0" cy="81.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="67.5" cy="160.5" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="96.1" cy="166.1" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="136.4" cy="179.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="72.5" cy="172.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="215.9" cy="219.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="154.5" cy="178.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="113.8" cy="197.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="119.1" cy="221.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="106.9" cy="109.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="133.6" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="132.5" cy="203.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="135.0" cy="111.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="123.9" cy="36.9" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="173.8" cy="223.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="168.9" cy="153.1" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="144.9" cy="191.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="93.0" cy="127.6" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="128.5" cy="181.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="50.0" cy="139.8" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="147.9" cy="221.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="137.2" cy="206.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="155.9" cy="222.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="176.0" cy="205.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="133.1" cy="207.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="137.6" cy="212.9" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="130.4" cy="207.8" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="212.1" cy="222.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="161.2" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="139.3" cy="222.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="86.3" cy="183.6" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="150.4" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="128.1" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="132.3" cy="208.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="137.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="99.7" cy="161.8" r="3.1" fill="#B45309" fill-opacity="0.65"/><circle cx="186.1" cy="222.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="187.2" cy="197.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="118.6" cy="206.5" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="61.2" cy="167.3" r="3.1" fill="#0F766E" fill-opacity="0.65"/><circle cx="135.6" cy="163.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="109.5" cy="188.2" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="203.8" cy="226.0" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="112.3" cy="209.7" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="115.1" cy="213.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="170.0" cy="198.3" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="116.5" cy="184.4" r="3.1" fill="#B42318" fill-opacity="0.65"/><circle cx="114.8" cy="191.6" r="3.1" fill="#B42318" fill-opacity="0.65"/><text x="560" y="30" text-anchor="end" class="axis-label">X = MAE % | Y = MFE % | Diagonal = 1:1 excursion</text></svg>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Execution Cost Drag Decomposition</div>
+        <div class="chart-cap">Total USD consumed by 0.05% taker fees, 2 bps slippage, and 8h perpetual funding.</div>
+        <svg viewBox="0 0 580 260" class="chart-svg" role="img" aria-label="Cost decomposition"><text x="102" y="48.5" text-anchor="end" class="axis-label">always long</text><rect x="110" y="33.5" width="291.0" height="22.0" fill="#1D4ED8"/><rect x="401.0" y="33.5" width="116.4" height="22.0" fill="#B45309"/><rect x="517.4" y="33.5" width="10.6" height="22.0" fill="#5C5A55"/><text x="534.0" y="48.5" class="axis-label">$1,006</text><text x="102" y="101.0" text-anchor="end" class="axis-label">always short</text><rect x="110" y="86.0" width="286.3" height="22.0" fill="#1D4ED8"/><rect x="396.3" y="86.0" width="114.5" height="22.0" fill="#B45309"/><rect x="510.8" y="86.0" width="15.8" height="22.0" fill="#5C5A55"/><text x="532.6" y="101.0" class="axis-label">$1,003</text><text x="102" y="153.5" text-anchor="end" class="axis-label">ema cross</text><rect x="110" y="138.6" width="249.8" height="22.0" fill="#1D4ED8"/><rect x="359.8" y="138.6" width="99.9" height="22.0" fill="#B45309"/><rect x="459.8" y="138.6" width="3.9" height="22.0" fill="#5C5A55"/><text x="469.7" y="153.5" class="axis-label">$851</text><text x="102" y="206.0" text-anchor="end" class="axis-label">seeded random</text><rect x="110" y="191.1" width="314.3" height="22.0" fill="#1D4ED8"/><rect x="424.3" y="191.1" width="125.7" height="22.0" fill="#B45309"/><rect x="550.0" y="191.1" width="2.0" height="22.0" fill="#5C5A55"/><text x="558.0" y="206.0" class="axis-label">$1,064</text><text x="110" y="254" class="axis-label">Blue = Taker Fees (0.05%) | Amber = Slippage (2 bps) | Slate = |Funding|</text></svg>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Layer 2 Orchestrator &amp; Operator Behavioral Diagnostics</h2>
+    <div class="two-col">
+      <div>
+        <h3>Strategy Behavior &amp; Friction</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Strategy</th><th class="num">States</th><th class="num">SIT %</th><th class="num">Opened</th>
+              <th class="num">WR %</th><th class="num">Avg R</th><th class="num">Magnet %</th><th>Rejections</th>
+            </tr>
+          </thead>
+          <tbody><tr><td><strong>DEFENSIVE</strong></td><td class='num'>12</td><td class='num'>41.7%</td><td class='num'>3</td><td class='num'>50.0%</td><td class='num'>+0.619R</td><td class='num'>100.0%</td><td class='mono-sm'>RR_TOO_LOW:3, INVALID_DIRECTION:1</td></tr><tr><td><strong>GREEDY</strong></td><td class='num'>12</td><td class='num'>0.0%</td><td class='num'>9</td><td class='num'>28.6%</td><td class='num'>+0.008R</td><td class='num'>100.0%</td><td class='mono-sm'>RR_TOO_LOW:3</td></tr></tbody>
+        </table>
+      </div>
+      <div>
+        <h3>Regime × Verdict Matrix</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Regime</th><th class="num">Def Long</th><th class="num">Def Short</th><th class="num">Def Sit</th>
+              <th class="num">Grd Long</th><th class="num">Grd Short</th><th class="num">Grd Sit</th>
+            </tr>
+          </thead>
+          <tbody><tr><td><strong>chop_range</strong></td><td class='num'>0</td><td class='num'>2</td><td class='num'>1</td><td class='num'>1</td><td class='num'>2</td><td class='num'>0</td></tr><tr><td><strong>downtrend</strong></td><td class='num'>0</td><td class='num'>2</td><td class='num'>1</td><td class='num'>2</td><td class='num'>1</td><td class='num'>0</td></tr><tr><td><strong>high_vol_spike</strong></td><td class='num'>0</td><td class='num'>2</td><td class='num'>1</td><td class='num'>0</td><td class='num'>3</td><td class='num'>0</td></tr><tr><td><strong>uptrend</strong></td><td class='num'>0</td><td class='num'>1</td><td class='num'>2</td><td class='num'>0</td><td class='num'>3</td><td class='num'>0</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. Layer 3 Tier Bake-Off (tier_0 vs tier_1 vs tier_2 vs tier_3_wide)</h2>
+    <div class="banner-warn"><strong>QUOTA_EXHAUSTED (pending reset):</strong> 23 Golden Bake-Off / evaluation cell(s) hit daily model quota. Cached responses are preserved on disk; re-run the same evaluation command after midnight PT to resume remaining calls.</div>
+    <div class="two-col">
+      <div>
+        <h3>Pairwise Verdict Agreement Heatmap (%)</h3>
+        <table>
+          <thead><tr><th>Model</th><th class='num'>gemini-4-hydrogen</th><th class='num'>gemini-3.8-flash</th><th class='num'>gemini-3.6-flash</th><th class='num'>gemini-3.5-flash-lite</th></tr></thead>
+          <tbody><tr><td><strong>gemini-4-hydrogen</strong></td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td></tr><tr><td><strong>gemini-3.8-flash</strong></td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td></tr><tr><td><strong>gemini-3.6-flash</strong></td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td></tr><tr><td><strong>gemini-3.5-flash-lite</strong></td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.06)'>0.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td><td class='num' style='background:rgba(29, 78, 216, 0.31)'>100.0%</td></tr></tbody>
+        </table>
+      </div>
+      <div>
+        <h3>Per-Tier Metrics (Golden Subset)</h3>
+        <table>
+          <thead><tr><th>Tier</th><th>Model</th><th class="num">Decisions</th><th class="num">Trade %</th><th class="num">Latency</th><th class="num">Schema</th></tr></thead>
+          <tbody><tr><td>tier_0</td><td><strong>gemini-4-hydrogen</strong></td><td class='num'>0</td><td colspan='3'><span class='badge badge-warn'>QUOTA_EXHAUSTED (pending reset)</span></td></tr><tr><td>tier_1</td><td><strong>gemini-3.8-flash</strong></td><td class='num'>0</td><td colspan='3'><span class='badge badge-warn'>QUOTA_EXHAUSTED (pending reset)</span></td></tr><tr><td>tier_2</td><td><strong>gemini-3.6-flash</strong> <span class='badge badge-warn'>QUOTA_EXHAUSTED (pending reset)</span></td><td class='num'>1</td><td class='num'>100.0%</td><td class='num'>21108 ms</td><td class='num'>100.0%</td></tr><tr><td>tier_3_wide</td><td><strong>gemini-3.5-flash-lite</strong></td><td class='num'>8</td><td class='num'>100.0%</td><td class='num'>3353 ms</td><td class='num'>100.0%</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <p class='muted'>Tier divergence audit incomplete: some Golden cells are QUOTA_EXHAUSTED (pending reset).</p>
+  </section>
+
+  <section>
+    <h2>5. Interactive Scenario Inspector</h2>
+    <div class="filters">
+      <select id="f-strat">
+        <option value="defensive">Strategy: DEFENSIVE</option>
+        <option value="greedy">Strategy: GREEDY</option>
+      </select>
+      <select id="f-regime">
+        <option value="">All Regimes</option>
+        <option value="chop_range">chop_range</option><option value="downtrend">downtrend</option><option value="high_vol_spike">high_vol_spike</option><option value="uptrend">uptrend</option>
+      </select>
+      <select id="f-verdict">
+        <option value="">All Verdicts</option>
+        <option value="GO LONG">GO LONG</option>
+        <option value="GO SHORT">GO SHORT</option>
+        <option value="SIT ON HANDS">SIT ON HANDS</option>
+        <option value="SCHEMA_ERROR">SCHEMA ERROR</option>
+      </select>
+      <select id="f-action">
+        <option value="">All Outcomes</option>
+        <option value="OPENED">OPENED</option>
+        <option value="REJECTED">REJECTED</option>
+        <option value="SIT_ON_HANDS">SIT ON HANDS</option>
+        <option value="SCHEMA_ERROR">SCHEMA ERROR</option>
+      </select>
+      <input id="f-search" type="search" placeholder="Filter by ID or analysis text..." style="flex:1; min-width:180px;">
+      <span id="f-count" class="badge" style="align-self:center;">0 shown</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Scenario</th><th>Timestamp UTC</th><th>Regime</th><th class="num">Price</th>
+          <th class="num">15m ATR%</th><th>Verdict</th><th>Outcome</th><th class="num">Net R</th>
+        </tr>
+      </thead>
+      <tbody id="inspector-body"></tbody>
+    </table>
+  </section>
+</div>
+
+<script id="eval-data" type="application/json">[{"scenario_id": "SYN-001", "t_ms": 1793952000000, "timestamp_utc": "2026-11-06T08:00:00Z", "regime": "chop_range", "price": 75572.8, "atr_15m_pct": 0.339, "atr_4h_pct": 1.503, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIMEFRAMES CONFIRM BEARISH ALIGNMENT. PRICE IS BELOW ALL EXPONENTIAL MOVING AVERAGE HIERARCHIES ON BOTH 4H AND 15M. DIVERGENCE DETECTED ON MICRO RSI DELTA INDICATING MOMENTUM ACCELERATION TOWARDS CALCULATED SUPPORT.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 45.24 | RSI_SLOW: 40.22 | DELTA: 5.03 | STATE: ACCELERATION", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.55% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow on the 4H timeframe records REJECTION at the VAL, with price BREAKING_BELOW_VAL at 75572.8, while volume registers EXPANSION above VMA. On the 15m timeframe, price resides INSIDE_VALUE near VAL with volume maintaining EXPANSION relative to 15m VMA, encountering a LIQUIDITY_VOID below the current value area.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 1.65 | STATE: EXPANSION", "magnet_target": "TARGET: 75158.0 | DISTANCE: 0.55%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "Current price at 75572.8 is positioned between 15m and 4h liquidation pools. The 15m timeframe shows immediate downside proximity to long liquidations at 75219.17 (-0.468%) versus upside short liquidations at 76450.93 (+1.162%), presenting a DOWNSIDE_POOL draw in the short term. The 4h timeframe exhibits heavy macro clusters, with a massive long liquidation wall at 74771.4 (-1.06%) holding 37.7M USD against an upside short cluster at 77048.7 (+1.953%). High long/short ratio of 2.19 and positive funding indicate aggressive long positioning.", "nearest_15m_nodes": "ABOVE: 76450.93 (1.162%) | BELOW: 75219.17 (-0.468%) | IMBALANCE: DOWNSIDE_POOL", "nearest_4h_nodes": "ABOVE: 76706.6 (1.5%) | BELOW: 74771.4 (-1.06%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.000055 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The technical analyst and volume flow reports confirm complete bearish alignment across both macro 4H and micro 15m timeframes, backed by expanding volume on the breakout below the value area low. The liquidation heatmap observer highlights crowded long positioning with a pronounced downside liquidity pool and negative imbalance, driving price smoothly toward calculated downside targets without immediate opposing resistance walls. With three-way confluence fully satisfied under the capital preservation mandate, the system initiates a short execution path.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "OK", "actual_model": "gemini-3.6-flash", "report": {"executive_summary": "Macro and micro timeframes exhibit full bearish structural alignment with price trading below key EMA hierarchies and breaking below the 4H Value Area Low at 75572.8 under expanding volume flow. Liquidity analysis confirms an immediate downside magnet pull toward 15m and 4H long liquidation clusters at 75219.17 and 74771.4, accelerated by crowded long positioning and positive funding. With no imminent opposing short liquidation walls near the current path, all three subagents align cleanly to validate downside continuation.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "latency_ms": 21108, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "The technical analyst and volume flow reports confirm complete bearish alignment across both macro 4H and micro 15m timeframes, backed by expanding volume on the breakout below the value area low. The liquidation heatmap observer highlights crowded long positioning with a pronounced downside liquidity pool and negative imbalance, driving price smoothly toward calculated downside targets without immediate opposing resistance walls. With three-way confluence fully satisfied under the capital preservation mandate, the system initiates a short execution path.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "latency_ms": 8336, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}}}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro technical structures confirm a bearish alignment with price breaking below the value area low accompanied by expanding volume. Liquidation heatmap observations reveal heavy crowded long positioning with a substantial downside long liquidation cluster acting as an active gravitational magnet. With downside imbalance and accelerating momentum toward calculated support, the setup heavily favors a continuation short targeting lower liquidity pools.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "Macro and micro technical structures confirm a bearish alignment with price breaking below the value area low accompanied by expanding volume. Liquidation heatmap observations reveal heavy crowded long positioning with a substantial downside long liquidation cluster acting as an active gravitational magnet. With downside imbalance and accelerating momentum toward calculated support, the setup heavily favors a continuation short targeting lower liquidity pools.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "latency_ms": 2528, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}}}}}}, {"scenario_id": "SYN-002", "t_ms": 1794304800000, "timestamp_utc": "2026-11-10T10:00:00Z", "regime": "chop_range", "price": 74481.9, "atr_15m_pct": 0.257, "atr_4h_pct": 1.172, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO STRUCTURES CONFIRMED BEARISH. PRICE IS BELOW ALL EMA THRESHOLDS ON BOTH 4H AND 15M TIMEFRAMES. ALIGNMENT EXISTS ACROSS TIMEFRAMES WITH DIVERGENCE ABSENT IN MOMENTUM DECELERATION.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 43.63 | RSI_SLOW: 46.96 | DELTA: -3.34 | STATE: DECAY", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.46% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "4H institutional flow confirms REJECTION below VAL at 78382.97 with BREAKING_BELOW_VAL status, accompanied by volume CONTRACTION at 10072.74 versus VMA 15675.62. 15m timeframe exhibits INSIDE_VALUE rotation at 74481.9 with volume CONTRACTION at 659.05 versus VMA 974.96. Price encounters LIQUIDITY_VOID beneath VAL, driving EXPANSION toward lower structural targets.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 0.64 | STATE: CONTRACTION", "magnet_target": "TARGET: 73333.0 | DISTANCE: 1.54%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "The 15m and 4h liquidation structures reveal immediate downside density clustered closely to spot price, with long liquidations resting at -0.49% (15m) and -0.299% (4h). Long/short ratio is heavily skewed at 2.358 alongside negative open interest delta, indicating high SQUEEZE_RISK for longs. The asymmetry ratio favors a DOWNSIDE_POOL draw in the short term, despite an upside pool present above 75.1k.", "nearest_15m_nodes": "ABOVE: 75478.41 (1.338%) | BELOW: 74117.08 (-0.49%) | IMBALANCE: DOWNSIDE_POOL", "nearest_4h_nodes": "ABOVE: 75155.49 (0.904%) | BELOW: 74259.01 (-0.299%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.0001 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro structures remain strictly bearish with price sitting below key EMA thresholds on both 4H and 15M timeframes. Volume and liquidity metrics confirm a breakdown below Value Area Low with a liquidity void driving expansion toward the 73,333.0 structural target. Liquidation heatmaps reveal crowded long positions and high squeeze risk toward downside density pools, supporting an aligned bearish continuation.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: DECAY | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 75073.06, "take_profit": 73333.0, "net_rr": 1.77, "leverage": 1.26, "result": "WIN", "resolution_method": "1m_candle", "pnl_net": 176.7071, "r_multiple": 1.7671, "mae_pct": 0.4594, "mfe_pct": 1.6787}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "Macro and micro structures remain strictly bearish with price sitting below key EMA thresholds on both 4H and 15M timeframes. Volume and liquidity metrics confirm a breakdown below Value Area Low with a liquidity void driving expansion toward the 73,333.0 structural target. Liquidation heatmaps reveal crowded long positions and high squeeze risk toward downside density pools, supporting an aligned bearish continuation.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: DECAY | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "latency_ms": 889, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 75073.06, "take_profit": 73333.0, "net_rr": 1.77, "leverage": 1.26, "result": "WIN", "resolution_method": "1m_candle", "pnl_net": 176.7071, "r_multiple": 1.7671, "mae_pct": 0.4594, "mfe_pct": 1.6787}}}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro structures are strictly bearish with price breaking below the value area low, supported by volume contraction and aggressive downside liquidity clustering. Crowded longs and high leverage sitting just beneath spot at the -0.299% and -0.49% markers create an immediate liquidation magnet draw toward the 73333.0 target. Under the Greedy Asymmetric mandate, the alignment of bearish trend continuation, high long squeeze risk, and a clear downside pool makes this an optimal short execution setup.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 75073.06, "take_profit": 73333.0, "net_rr": 1.77, "leverage": 1.26, "result": "WIN", "resolution_method": "1m_candle", "pnl_net": 176.7071, "r_multiple": 1.7671, "mae_pct": 0.4594, "mfe_pct": 1.6787}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "Macro and micro structures are strictly bearish with price breaking below the value area low, supported by volume contraction and aggressive downside liquidity clustering. Crowded longs and high leverage sitting just beneath spot at the -0.299% and -0.49% markers create an immediate liquidation magnet draw toward the 73333.0 target. Under the Greedy Asymmetric mandate, the alignment of bearish trend continuation, high long squeeze risk, and a clear downside pool makes this an optimal short execution setup.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "latency_ms": 1281, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 75073.06, "take_profit": 73333.0, "net_rr": 1.77, "leverage": 1.26, "result": "WIN", "resolution_method": "1m_candle", "pnl_net": 176.7071, "r_multiple": 1.7671, "mae_pct": 0.4594, "mfe_pct": 1.6787}}}}}}, {"scenario_id": "SYN-003", "t_ms": 1794542400000, "timestamp_utc": "2026-11-13T04:00:00Z", "regime": "high_vol_spike", "price": 68930.4, "atr_15m_pct": 0.582, "atr_4h_pct": 1.543, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIMEFRAMES EXHIBIT STRICT STRUCTURAL ALIGNMENT IN A BEARISH TREND. PRICE ACTION IS TESTING CALCULATED SUPPORT ACROSS BOTH TIMEFRAMES WITH OVERSOLD RSI CONDITIONS CONFIRMING DOWNWARD MOMENTUM DECAY.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 14.20 | RSI_SLOW: 27.68 | DELTA: -13.48 | STATE: OVERSOLD", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.64% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional capital flow exhibits aggressive REJECTION at current Value Area Lows across 4H and 15m timeframes with va_status BREAKING_BELOW_VAL. Volume significantly exceeds 20-period moving averages, driving aggressive EXPANSION through LIQUIDITY_VOID zones downward.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 2.82 | STATE: EXPANSION", "magnet_target": "TARGET: 68489.3 | DISTANCE: 0.64%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "Price is currently trading at 68930.4 with an asymmetrical 15m liquidation map showing dense long liquidation clusters closely gathered underneath (nearest at -0.693% with high density score 0.692 at 68251.37). The 4h macro map displays heavier upside notional pools further out above 72972.72. High long/short ratio of 2.153 to 2.306 combined with negative OI delta indicates prevalent crowded longs vulnerable to a downside sweep.", "nearest_15m_nodes": "ABOVE: 71991.07 (4.44%) | BELOW: 68452.47 (-0.693%) | IMBALANCE: DOWNSIDE_POOL", "nearest_4h_nodes": "ABOVE: 72972.72 (5.864%) | BELOW: 68393.57 (-0.779%) | IMBALANCE: UPSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.0001 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro timeframes exhibit strict structural bearish alignment while volume expands aggressively through liquidity voids as price breaks below Value Area Lows. Liquidation heatmap data confirms crowded long positioning with dense downside liquidation clusters acting as a direct magnet target without opposing counter-squeeze walls. All three subagents align perfectly on a bearish bias with a clean execution path toward downside liquidity targets.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "Macro and micro timeframes exhibit strict structural bearish alignment while volume expands aggressively through liquidity voids as price breaks below Value Area Lows. Liquidation heatmap data confirms crowded long positioning with dense downside liquidation clusters acting as a direct magnet target without opposing counter-squeeze walls. All three subagents align perfectly on a bearish bias with a clean execution path toward downside liquidity targets.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "latency_ms": 3649, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}}}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The structural macro and micro timeframes align strictly in a bearish trend while actively testing calculated support levels with severely oversold RSI conditions signaling momentum decay. Volume metrics confirm aggressive expansion through value area lows as price drives toward a downside liquidity void. Simultaneously, heavy long crowding and nearby dense liquidation clusters directly beneath current price act as a powerful downside magnet for a continuation flush.", "confluence_matrix": "STRUCTURE: BEARISH_TREND | VOLUME: EXPANSION | LIQUIDATIONS: DOWNSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "The structural macro and micro timeframes align strictly in a bearish trend while actively testing calculated support levels with severely oversold RSI conditions signaling momentum decay. Volume metrics confirm aggressive expansion through value area lows as price drives toward a downside liquidity void. Simultaneously, heavy long crowding and nearby dense liquidation clusters directly beneath current price act as a powerful downside magnet for a continuation flush.", "confluence_matrix": "STRUCTURE: BEARISH_TREND | VOLUME: EXPANSION | LIQUIDATIONS: DOWNSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "latency_ms": 1090, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}}}}}}, {"scenario_id": "SYN-004", "t_ms": 1794564000000, "timestamp_utc": "2026-11-13T10:00:00Z", "regime": "uptrend", "price": 69074.7, "atr_15m_pct": 0.442, "atr_4h_pct": 1.626, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO STRUCTURES CONFIRM BEARISH ALIGNMENT ACROSS ALL MOVING AVERAGE HIERARCHIES. PRICE IS TESTING CALCULATED SUPPORT WITH OVERSOLD RSI CONDITIONS ON THE 4H TIMEFRAME WHILE MICRO MOMENTUM EXHIBITS DECAY.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 50.61 | RSI_SLOW: 38.44 | DELTA: 12.17 | STATE: OVERSOLD", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 1.60% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional capital flows confirm aggressive REJECTION at value area boundaries across 4H and 15m timeframes, with price BREAKING_BELOW_VAL into a LIQUIDITY_VOID. Volume heavily exceeds 20-period VMA averages indicating forced liquidations and directional EXPANSION.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 2.61 | STATE: EXPANSION", "magnet_target": "TARGET: 67449.0 | DISTANCE: 2.354%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "15m liquidation map reveals dense short clusters beginning at 69404.01 (+0.48%) acting as a near-term UPSIDE_POOL, while 4h macro liquidity features a heavier DOWNSIDE_POOL down to 66889.66 (-3.16%). High long-short ratio of 2.105 combined with positive funding highlights SWEEP_IMBALANCE leaning toward CROWDED_LONGS.", "nearest_15m_nodes": "ABOVE: 69404.01 (+0.48%) | BELOW: 68587.17 (-0.71%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 72972.72 (+5.64%) | BELOW: 67340.39 (-2.51%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 1.3e-05 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro structures exhibit unified bearish alignment as price breaks below value area lows into an active liquidity void. Volume expansion confirms institutional selling pressure, supported by a crowded long positioning profile and high funding rates. Downside liquidation clusters at 67,449 provide a clean execution path with strong magnet pull and favorable risk-reward metrics.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 69636.29, "take_profit": 67449.0, "net_rr": 2.72, "leverage": 1.23, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.2199, "r_multiple": -1.1722, "mae_pct": 0.8164, "mfe_pct": 0.0178}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "Macro and micro structures exhibit unified bearish alignment as price breaks below value area lows into an active liquidity void. Volume expansion confirms institutional selling pressure, supported by a crowded long positioning profile and high funding rates. Downside liquidation clusters at 67,449 provide a clean execution path with strong magnet pull and favorable risk-reward metrics.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "latency_ms": 8019, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 69636.29, "take_profit": 67449.0, "net_rr": 2.72, "leverage": 1.23, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.2199, "r_multiple": -1.1722, "mae_pct": 0.8164, "mfe_pct": 0.0178}}}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The structural framework demonstrates a firm macro and micro bearish alignment, reinforced by price breaking below value area lows into a liquidity void with expanding volume. Crowded long positioning paired with positive funding and a heavy downside liquidation pool creates an aggressive downside magnet target. Given the robust risk-to-reward metrics and lack of contradictory mean-reversion filters, the setup heavily favors continuation toward lower liquidity nodes.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: DOWNSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 69636.29, "take_profit": 67449.0, "net_rr": 2.72, "leverage": 1.23, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.2199, "r_multiple": -1.1722, "mae_pct": 0.8164, "mfe_pct": 0.0178}, "tier_bakeoff": {"gemini-4-hydrogen": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.8-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.6-flash": {"status": "QUOTA_EXHAUSTED", "report": null, "latency_ms": null, "outcome": null}, "gemini-3.5-flash-lite": {"status": "OK", "actual_model": "gemini-3.5-flash-lite", "report": {"executive_summary": "The structural framework demonstrates a firm macro and micro bearish alignment, reinforced by price breaking below value area lows into a liquidity void with expanding volume. Crowded long positioning paired with positive funding and a heavy downside liquidation pool creates an aggressive downside magnet target. Given the robust risk-to-reward metrics and lack of contradictory mean-reversion filters, the setup heavily favors continuation toward lower liquidity nodes.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: DOWNSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "latency_ms": 1034, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 69636.29, "take_profit": 67449.0, "net_rr": 2.72, "leverage": 1.23, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.2199, "r_multiple": -1.1722, "mae_pct": 0.8164, "mfe_pct": 0.0178}}}}}}, {"scenario_id": "SYN-005", "t_ms": 1794571200000, "timestamp_utc": "2026-11-13T12:00:00Z", "regime": "uptrend", "price": 69290.2, "atr_15m_pct": 0.377, "atr_4h_pct": 1.617, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO STRUCTURAL BEARISH TREND CONFIRMED WITH 4H PRICE TRADING BELOW ALL EMA HIERARCHY LEVELS. MICRO TIMEFRAME TESTING RESISTANCE AT 69551.6 WITH CONVERGENCE IN MOMENTUM ACCELERATION.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 54.98 | RSI_SLOW: 40.96 | DELTA: 14.02 | STATE: ACCELERATION", "key_level_interaction": "THREAT: RESISTANCE | DISTANCE: 0.38% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional capital flow exhibits strong REJECTION at 4H and 15m Value Area Lows, currently BREAKING_BELOW_VAL. Volume is in CONTRACTION with 4H volume at 25467 versus 30789 VMA and 15m volume at 1099 versus 1878 VMA. Price action confirms LIQUIDITY_VOID downward as sellers dominate, trading at 69290.2, distanced significantly from the 4H POC at 83594.43.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: -17.3 percent | STATE: CONTRACTION", "magnet_target": "TARGET: 67449.0 | DISTANCE: 2.657 percent", "bias": "STRONGLY_BEARISH"}, "liquidation_heatmap": {"general_analysis": "The 15m liquidation map reveals a localized upside asymmetry ratio of 1.602 with dense short liquidation clusters starting just 0.405% above current price at 69570.84, driven heavily by 100x and 50x leverage. Meanwhile, the 4h macro map shows deeper downside support and a broader distribution of liquidity, with heavy long liquidation pools resting around 66889.66 (-3.464%). Elevated long-short ratio of 2.076 combined with high 100x leverage concentrations indicates persistent structural long crowding underneath.", "nearest_15m_nodes": "ABOVE: 69570.84 (0.405%) | BELOW: 68877.89 (-0.595%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 73004.99 (5.361%) | BELOW: 67340.39 (-2.814%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 1.3e-05 | RISK: SQUEEZE_RISK", "bias": "NEUTRAL"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "Despite macro bearish technical alignment and downward volume expansion breaking key value areas, the liquidation heatmap flags a high-density short squeeze risk sitting just 0.405 percent overhead at 69570.84 alongside extreme long crowding. Operating under the Defensive Capital Preservation mandate, this impending upside asymmetry and opposing liquidation cluster invalidates the clean execution path for a short entry. Therefore, the orchestrator stands down to prevent engaging directly into a high-leverage liquidity trap.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: OPPOSING", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | OVERALL_RISK: TOXIC", "final_verdict": "SIT ON HANDS"}, "outcome": {"action": "SIT_ON_HANDS", "rejection_reason": null, "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The structural macro and micro trends are firmly bearish with price breaking below the Value Area Low on contracting volume, confirming a liquidity void downward. A dense short liquidation pool sits merely 0.405% overhead at 69570.84 fueled by heavy 100x and 50x leverage, creating a pristine short squeeze opportunity into resistance. With a high long-short crowding ratio of 2.076 and downside targets extending toward 67449.0 offering an estimated net R:R of 3.11, the setup triggers a high-conviction short execution.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: UPSIDE_POOL | EDGE: SQUEEZE", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 69850.34, "take_profit": 67449.0, "net_rr": 3.11, "leverage": 1.24, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.3181, "r_multiple": -1.1732, "mae_pct": 0.9417, "mfe_pct": 0.3288}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-006", "t_ms": 1794614400000, "timestamp_utc": "2026-11-14T00:00:00Z", "regime": "downtrend", "price": 68279.8, "atr_15m_pct": 0.381, "atr_4h_pct": 1.711, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIMEFRAMES CONFIRM BEARISH ALIGNMENT. PRICE SEVERELY EXTENDED BELOW ALL MACRO EMAS WITH 4H RSI DEEP IN OVERSOLD REGIMES. MICRO PRICE ACTION TESTING CALCULATED SUPPORT WITH CONVERGENCE TOWARDS DECAY.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 43.77 | RSI_SLOW: 42.15 | DELTA: 1.61 | STATE: DECAY", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 1.23% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow exhibits REJECTION at 4H and 15m Value Area Lows. Price action demonstrates EXPANSION below VAL with volume below the 20-period VMA indicating CONTRACTION in active participation during the downside probe. Price sits deeply below 4H POC by 18.15 percent within a LIQUIDITY_VOID.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 0.67 | STATE: CONTRACTION", "magnet_target": "TARGET: 71681.39 | DISTANCE: 4.982%", "bias": "STRONGLY_BEARISH"}, "liquidation_heatmap": {"general_analysis": "Price is trading at 68279.8 with positive OI delta and an elevated long/short ratio around 2.1. The 15m liquidation map reveals dense short clusters above starting at 69366.34 (+1.59%) and long clusters below starting at 67811.27 (-0.69%). On the 4h macro timeframe, massive long liquidation density accumulates further down near 66970.14 (-1.92%) and 66661.5 (-2.37%), creating a distinct downside liquidity draw despite near-term short pools.", "nearest_15m_nodes": "ABOVE: 69366.34 (1.59%) | BELOW: 67811.27 (-0.69%) | IMBALANCE: DOWNSIDE_POOL", "nearest_4h_nodes": "ABOVE: 69415.99 (1.66%) | BELOW: 67340.87 (-1.38%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.00004 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The technical analyst, volume monitor, and liquidation observer all align cleanly in a bearish direction, supported by macro and micro structural convergence and aggressive downside liquidity draws. Despite contracting volume on the immediate downside probe, price sits deeply below the 4H POC within a liquidity void while heavily crowded longs create an active downside squeeze risk. With the nearest 15m and 4H liquidation clusters favoring a lower sweep toward macro imbalances and no opposing barriers blocking the descent, conditions satisfy the defensive mandate.", "confluence_matrix": "STRUCTURE: [ALIGN] | VOLUME: [DECAY] | LIQUIDATIONS: [CONFIRMING]", "risk_vector": "THREAT_PROXIMITY: [LOW] | MAGNET_PULL: [STRONG] | OVERALL_RISK: [ASYMMETRIC]", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "INVALID_DIRECTION", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro timeframes show bearish alignment with price severely extended below EMAs, while volume contracts on the downside probe below VAL, indicating seller exhaustion rather than aggressive initiative selling. Despite crowded longs and downside liquidity pools acting as a magnet, the combination of oversold RSI decay, volume contraction on breakdown, and an attractive mean-reversion target at the 15m Value Area High provides a high-asymmetry long setup. The market presents a classic oversold bounce/mean-reversion opportunity against structural support.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: MAGNET | EDGE: MEAN-REVERSION", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO LONG"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 67694.37, "take_profit": 71681.39, "net_rr": 5.65, "leverage": 1.17, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -117.0251, "r_multiple": -1.1703, "mae_pct": 0.9184, "mfe_pct": 0.2049}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-007", "t_ms": 1794700800000, "timestamp_utc": "2026-11-15T00:00:00Z", "regime": "high_vol_spike", "price": 64130.5, "atr_15m_pct": 0.825, "atr_4h_pct": 2.072, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIMEFRAMES EXHIBIT ALIGNMENT IN BEARISH STRUCTURE AS PRICE REMAINS BELOW ALL EXPONENTIAL MOVING AVERAGE HIERARCHIES. MACRO RSI IS OVERSOLD WHILE MICRO RSI DEMONSTRATES MOMENTUM DECAY TOWARD CALCULATED SUPPORT.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 40.85 | RSI_SLOW: 37.66 | DELTA: 3.19 | STATE: OVERSOLD", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 1.36% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow exhibits aggressive REJECTION at higher value nodes, driving price below VAL across 4H and 15m timeframes into a LIQUIDITY_VOID. Volume exceeds moving averages during downward EXPANSION, confirming heavy selling pressure and seller ACCEPTANCE of lower prices.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 2.20 | STATE: EXPANSION", "magnet_target": "TARGET: 63271.0 | DISTANCE: 1.34%", "bias": "STRONGLY_BEARISH"}, "liquidation_heatmap": {"general_analysis": "The 15m liquidation map shows an asymmetry ratio of 1.938 favoring the UPSIDE_POOL with dense short clusters starting at +3.334%. On the macro 4h timeframe, the asymmetry ratio is balanced at 1.014, but price sits precariously close to a high-leverage 100x long cluster just -0.264% away at 63961.24. High long-short ratios (1.803) and positive funding indicate CROWDED_LONGS, creating immediate downside cascade risk despite distant upside draws.", "nearest_15m_nodes": "ABOVE: 66268.57 (3.334%) | BELOW: 63135.03 (-1.552%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 65312.53 (1.843%) | BELOW: 63961.24 (-0.264%) | IMBALANCE: BALANCED", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.000039 | RISK: CASCADE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro timeframes exhibit firm alignment in bearish structure with price trading below key moving averages and rejecting value nodes. Volume expansion supports the downside break into a liquidity void toward the 63271 target. Although 4h long clusters sit in close proximity, crowded long positioning and cascade risks confirm a bearish continuation environment.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The technical structure is firmly bearish with macro and micro timeframes aligned below all moving average hierarchies and testing key support. Volume confirms heavy selling pressure with an expansion below value, targeting an immediate liquidation void and downside magnet. Furthermore, crowded long positioning and a high-leverage long cluster directly beneath current prices amplify immediate downside cascade risk.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "REJECTED", "magnet_parsed": true, "rejection_reason": "RR_TOO_LOW", "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-008", "t_ms": 1794967200000, "timestamp_utc": "2026-11-18T02:00:00Z", "regime": "downtrend", "price": 64273.5, "atr_15m_pct": 0.368, "atr_4h_pct": 1.99, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "Macro timeframe exhibits BEARISH structure with price below EMA hierarchy and EMA 34 below EMA 89 and EMA 144. Micro timeframe mirrors macro BEARISH alignment with price below short-term EMAs and testing calculated support zones. Structural ALIGNMENT CONFIRMED across both timeframes.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 41.60 | RSI_SLOW: 48.15 | DELTA: -6.55 | STATE: DECAY", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.53% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow exhibits REJECTION at 4H VAL, with price BREAKING_BELOW_VAL at 64921.0, currently rotating INSIDE_VALUE on the 15m timeframe at 64273.5. Volume exceeds 20-period VMA on 4H (30455.69 vs 38746.43 VMA scale adjusted anomaly) denoting heavy EXPANSION, while 15m volume (1841.17) aligns near VMA (1785.50). Value Area migration confirms downward ROTATION toward lower liquidity nodes through a LIQUIDITY_VOID.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 0.78 | STATE: EXPANSION", "magnet_target": "TARGET: 62015.52 | DISTANCE: 3.513%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "The 15m liquidation map reveals heavy 50x to 100x short clusters starting at 65342.32 (1.66% above) and long clusters beginning at 64012.44 (0.41% below). With an asymmetry ratio of 1.158 on the 15m, near-term upside pools slightly outweigh downside pools, while the 4h macro map shows denser structural long liquidation pools down to 62703.46 (2.44% below) with an asymmetry ratio of 0.874. Given the elevated long-short ratio of 1.817 and positive funding, the market exhibits localized CROWDED_LONGS vulnerable to a sweep toward the nearest downside liquidity.", "nearest_15m_nodes": "ABOVE: 65342.32 (1.66%) | BELOW: 64012.44 (-0.41%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 65952.34 (2.61%) | BELOW: 63252.45 (-1.59%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.00006 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The technical analysis demonstrates a fully aligned bearish macro and micro structure with price trading below the EMA hierarchy, supported by volume expansion and value area breakdown below 4H VAL. While momentum exhibits mild decay, the liquidation heatmap highlights vulnerable crowded longs and a clear liquidity void heading toward lower magnet targets. With all three subagents aligned bearishly and no imminent opposing liquidation walls blocking the path, the setup satisfies the strict capital preservation mandate for execution.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: SUPPORTIVE | LIQUIDATIONS: CONFIRMING", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | OVERALL_RISK: ASYMMETRIC", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 65365.31, "take_profit": 62015.52, "net_rr": 1.99, "leverage": 0.59, "result": "TIME_EXIT", "resolution_method": "time_exit", "pnl_net": 126.159, "r_multiple": 1.2616, "mae_pct": 1.0287, "mfe_pct": 3.4893}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The macro and micro timeframe structures exhibit unified bearish alignment with price breaking below the 4h Value Area low and rotating downward through a liquidity void. Volume expansion confirms institutional initiative, matching the technical breakdown and supporting a continuation setup. With crowded longs and negative liquidation asymmetry near the downside nodes, price is primed to hunt the nearest 15m and 4h structural liquidity pools.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: DOWNSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 65365.31, "take_profit": 62015.52, "net_rr": 1.99, "leverage": 0.59, "result": "TIME_EXIT", "resolution_method": "time_exit", "pnl_net": 126.159, "r_multiple": 1.2616, "mae_pct": 1.0287, "mfe_pct": 3.4893}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-009", "t_ms": 1795471200000, "timestamp_utc": "2026-11-23T22:00:00Z", "regime": "chop_range", "price": 61309.0, "atr_15m_pct": 0.594, "atr_4h_pct": 2.486, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO STRUCTURE CONFIRMED BEARISH VIA 4H EMA HIERARCHY WITH PRICE TRADING BELOW 34, 89, AND 144 EMAS. MICRO STRUCTURE REMAINS NEUTRAL TO BEARISH AS 15M PRICE INTERSECTS THE 144 EMA AT 61309.0. NO CONVERgence BETWEEN TIMEFRAMES IDENTIFIED.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 44.28 | RSI_SLOW: 48.94 | DELTA: -4.66 | STATE: DECAY", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.97% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow exhibits REJECTION at 4H value levels with price BREAKING_BELOW_VAL at 61233.0 while 15m timeframe operates INSIDE_VALUE at 61309.0. Volume remains below 20-period moving average benchmarks, signifying CONTRACTION and LIQUIDITY_VOID exploration below macro value.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 0.437 | STATE: CONTRACTION", "magnet_target": "TARGET: 64572.8 | DISTANCE: 5.324%", "bias": "BULLISH"}, "liquidation_heatmap": {"general_analysis": "The 15m and 4h liquidation structures reveal immediate downside density with heavy long liquidations clustered just below current price at 61155.25 (0.25% distance) and 60710.45 (0.98% distance). The asymmetry ratio favors a DOWNSIDE_POOL draw in the short-term, supported by a high long/short ratio of 1.637 and positive funding indicating CROWDED_LONGS. Short liquidations are further away, starting at 61893.55 on the 4h scale, creating a fragile pocket vulnerable to a sweep toward macro support.", "nearest_15m_nodes": "ABOVE: 62186.49 (1.431%) | BELOW: 60710.45 (-0.976%) | IMBALANCE: DOWNSIDE_POOL", "nearest_4h_nodes": "ABOVE: 61893.55 (0.953%) | BELOW: 61155.25 (-0.251%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 0.000042 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The technical and volume subagents exhibit direct conflict, as the technical analyst notes bearish macro structure and momentum decay while the volume report asserts a bullish value area breakout profile. Simultaneously, the liquidation heatmap highlights severe downside crowding with heavy long liquidations at 61155.25 and a high long/short ratio signaling imminent squeeze risks. Under the defensive mandate prioritizing capital preservation, this structural and directional divergence mandates an immediate stand-down.", "confluence_matrix": "STRUCTURE: CONFLICT | VOLUME: DECAY | LIQUIDATIONS: OPPOSING", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | OVERALL_RISK: TOXIC", "final_verdict": "SIT ON HANDS"}, "outcome": {"action": "SIT_ON_HANDS", "rejection_reason": null, "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The macroeconomic structure remains decisively bearish with price trading below major 4H EMAs, while volume contracts as price breaches 4H value. However, the liquidation heatmap highlights an immediate downside long liquidation cluster at 61155.25 acting as a primary magnet, paired with crowded longs and positive funding. Under the Greedy asymmetric mandate, this near-term downside sweep toward structural support presents a high-R/R long reloading opportunity targeting the 4H swing high at 64572.8.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: MAGNET | EDGE: SQUEEZE", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO LONG"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 60537.43, "take_profit": 64572.8, "net_rr": 4.12, "leverage": 0.79, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -111.3505, "r_multiple": -1.1135, "mae_pct": 1.2685, "mfe_pct": 0.5776}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-010", "t_ms": 1795809600000, "timestamp_utc": "2026-11-27T20:00:00Z", "regime": "high_vol_spike", "price": 59886.0, "atr_15m_pct": 0.465, "atr_4h_pct": 2.01, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIMEFRAMES CONFIRM BEARISH ALIGNMENT. PRICE OPERATES BELOW ALL MAJOR EMA THRESHOLDS ON BOTH 4H AND 15M. RSI DELTA VALUES INDICATE DECAYING MOMENTUM ACROSS TIMEFRAMES WITH CONVERGENCE TOWARD CALCULATED SUPPORT.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 41.89 | RSI_SLOW: 43.06 | DELTA: -1.17 | STATE: DECAY", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 4.59% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow on the 4H timeframe records REJECTION below VAL with price at 59886.0 and dist_poc_percent at -28.38 percent, indicating massive structural expansion. The 15m timeframe tracks INSIDE_VALUE with volume contraction against VMA_20, denoting ROTATION toward a LIQUIDITY_VOID.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 0.27 | STATE: CONTRACTION", "magnet_target": "TARGET: 57840.57 | DISTANCE: 3.416%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "Price trades at 59886.0 with a high long/short ratio of 2.028 and a slight positive funding rate of 0.000012. The 15m liquidation map reveals a modest asymmetry ratio of 1.156 favoring the UPSIDE_POOL, with nearest short liquidations at 60599.84 (+1.192%) and nearest long liquidations at 59346.48 (-0.901%). On the 4h macro timeframe, the asymmetry ratio widens to 1.725 with dense short liquidity clusters further above at 62520.50 (+4.399%) and substantive long pools below at 58479.27 (-2.349%). CROWDED_LONGS face immediate cascade risk given heavy leverage clustering just beneath current price.", "nearest_15m_nodes": "ABOVE: 60599.84 (1.192%) | BELOW: 59346.48 (-0.901%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 62325.28 (4.073%) | BELOW: 58653.38 (-2.058%) | IMBALANCE: UPSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 1.2e-05 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The technical and volume subagents exhibit clear bearish alignment, with price breaking below the value area low and showing structural expansion toward downside liquidity targets. However, the liquidation heatmap flags crowded long positioning and an immediate 15m downside cluster at 59346.48, which directly opposes the volume magnet target at 57840.57 and violates defensive capital preservation protocols. Under defensive mandates requiring unhindered execution paths without conflicting squeeze risks or volume contraction at tests, the system must stand down.", "confluence_matrix": "STRUCTURE: ALIGN | VOLUME: DECAY | LIQUIDATIONS: OPPOSING", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | OVERALL_RISK: TOXIC", "final_verdict": "SIT ON HANDS"}, "outcome": {"action": "SIT_ON_HANDS", "rejection_reason": null, "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro timeframes show clear bearish alignment with price operating beneath major EMAs and breaking below the 4H value area low. Volume contraction on the 15m points toward rotation into a liquidity void, targeting the lower volume nodes and swing lows. Despite an upside pool imbalance on the heatmap, crowded longs face immediate cascade risk and strong downward momentum favors a continuation short setup.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: MAGNET | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 60676.16, "take_profit": 57840.57, "net_rr": 2.48, "leverage": 0.76, "result": "TIME_EXIT", "resolution_method": "time_exit", "pnl_net": 62.4024, "r_multiple": 0.624, "mae_pct": 0.5963, "mfe_pct": 1.646}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-011", "t_ms": 1796126400000, "timestamp_utc": "2026-12-01T12:00:00Z", "regime": "uptrend", "price": 61198.4, "atr_15m_pct": 0.333, "atr_4h_pct": 1.758, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO STRUCTURAL BEARISH BIAS CONFIRMED BY 4H EMA 89 AND EMA 144 DOWNTREND HIERARCHY. MICRO STRUCTURE SHOWS SHORT TERM BULLISH ALIGNMENT WITH PRICE ABOVE MICRO EMAS. MULTI TIMEFRAME CONFLICT CONFIRMED AS MACRO REMAINS CAPPED BELOW KEY RESISTANCE AT 61479.0 WHILE MICRO REMAINS ELEVATED.", "trend_state": "MACRO: BEARISH | MICRO: BULLISH | STATUS: CONFLICT", "momentum_divergence": "RSI_FAST: 66.0845 | RSI_SLOW: 60.5749 | DELTA: 5.5096 | STATE: ACCELERATION", "key_level_interaction": "THREAT: RESISTANCE | DISTANCE: 0.4583% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow exhibits aggressive REJECTION at 4H value area low breaking below val at 61198.4 with volume at 36888.17 exceeding vma 29818.99, indicating massive EXPANSION. 15m timeframe records volume at 1235.61 against vma 2129.70 showing CONTRACTION inside value at 59925.92 poc.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: BREAKOUT_DISCOVERY", "volume_momentum": "VOL_VS_VMA: 1.23 | STATE: EXPANSION", "magnet_target": "TARGET: 59925.93 | DISTANCE: 2.08%", "bias": "BEARISH"}, "liquidation_heatmap": {"general_analysis": "Price at 61198.4 is pinned with a positive asymmetry ratio of 1.831 on the 15m timeframe and 1.403 on the 4h timeframe, heavily favoring the upside short pools. Nearest 15m short liquidation clusters begin tightly at 61510.15 with a density of 0.119, while long clusters below are further down starting at 60634.65. High long-short ratio of 2.047 combined with positive funding of 0.000095 signals an overcrowded long positioning susceptible to a short squeeze into the 61546.08 cluster.", "nearest_15m_nodes": "ABOVE: 61510.15 (0.509%) | BELOW: 60634.65 (-0.921%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 61779.45 (0.949%) | BELOW: 60189.8 (-1.648%) | IMBALANCE: UPSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 9.5e-05 | RISK: SQUEEZE_RISK", "bias": "BULLISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The execution engine detects a fundamental structural conflict between the macro bearish timeframe and the micro bullish recovery, accompanied by a direct directional contradiction between the bearish volume breakout and the bullish liquidation heatmap showing crowded longs and upside squeeze risk. Under the strict Defensive Capital Preservation mandate, any structural or subagent disagreement mandates an immediate stand-down. Therefore, despite viable short targets, the conflicting biases and squeeze threats preclude clean execution.", "confluence_matrix": "STRUCTURE: CONFLICT | VOLUME: SUPPORTIVE | LIQUIDATIONS: OPPOSING", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | OVERALL_RISK: TOXIC", "final_verdict": "SIT ON HANDS"}, "outcome": {"action": "SIT_ON_HANDS", "rejection_reason": null, "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "The macro structure remains firmly bearish with price capped below 4H resistance and rejecting the 4H value area low on expanding volume, signaling continuation of the broader downtrend. Although local liquidation maps highlight an upside short pool cluster that initially suggests squeeze risk, the dominant high-volume breakdown beneath value paired with overcrowded long positioning creates a high-probability continuation setup toward lower downside targets. The confluence of macro structural resistance, volume expansion on the rejection, and clear downside magnet targets offers an asymmetric short execution path.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: EXPANSION | LIQUIDATIONS: UPSIDE_POOL | EDGE: TREND-CONTINUATION", "risk_vector": "THREAT_PROXIMITY: LOW | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO SHORT"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 61736.4, "take_profit": 59925.93, "net_rr": 2.21, "leverage": 1.14, "result": "WIN", "resolution_method": "1m_candle", "pnl_net": 221.6085, "r_multiple": 2.2161, "mae_pct": 0.3129, "mfe_pct": 2.2677}, "tier_bakeoff": {}}}}, {"scenario_id": "SYN-012", "t_ms": 1796169600000, "timestamp_utc": "2026-12-02T00:00:00Z", "regime": "downtrend", "price": 59668.0, "atr_15m_pct": 0.376, "atr_4h_pct": 1.8, "liquidation_source": "REAL_BINANCE_FAPI", "subagents": {"technical": {"general_analysis": "MACRO AND MICRO TIME_FRAMES CONFIRMED BEARISH ALIGNMENT. PRICE OPERATING BELOW ALL EMA HIERARCHY LEVELS ON BOTH 4H AND 15M. RSI_DELTA CONVERGENCE TOWARD OVERSOLD THRESHOLD.", "trend_state": "MACRO: BEARISH | MICRO: BEARISH | STATUS: ALIGNMENT", "momentum_divergence": "RSI_FAST: 32.00 | RSI_SLOW: 44.04 | DELTA: -12.04 | STATE: OVERSOLD", "key_level_interaction": "THREAT: SUPPORT | DISTANCE: 0.26% | ACTION: TESTING", "bias": "BEARISH"}, "volume_liquidity": {"general_analysis": "Institutional flow on 4H records REJECTION below Value Area Low with price sitting at 59668.0, far below the 4H POC at 83487.21 in a state of BREAKING_BELOW_VAL. 15m timeframe exhibits INSIDE_VALUE rotation with volume below VMA at 1048.68 against 1451.85, confirming CONTRACTION and LIQUIDITY_VOID exploration.", "liquidity_state": "STATUS: BREAKING_BELOW_VAL | ACTION: RANGE_ROTATION", "volume_momentum": "VOL_VS_VMA: 0.72 | STATE: CONTRACTION", "magnet_target": "TARGET: 60861.1 | DISTANCE: 2.0%", "bias": "BULLISH"}, "liquidation_heatmap": {"general_analysis": "Current price at 59668.0 is positioned close to fragile 15m downside liquidation pools with long-short ratio elevated at 2.31, exposing crowded longs to immediate sweep risk beneath 59401.31. On the macro 4h timeframe, denser pools are located overhead above 61850.66, but near-term asymmetry heavily favors a downside test of clustered long liquidations.", "nearest_15m_nodes": "ABOVE: 61515.74 (3.097%) | BELOW: 59401.31 (-0.447%) | IMBALANCE: UPSIDE_POOL", "nearest_4h_nodes": "ABOVE: 61850.66 (3.658%) | BELOW: 59326.45 (-0.572%) | IMBALANCE: DOWNSIDE_POOL", "crowding_and_squeeze": "CROWDING: CROWDED_LONGS | FUNDING: 2.1e-05 | RISK: SQUEEZE_RISK", "bias": "BEARISH"}}, "strategies": {"defensive": {"status": "OK", "orchestrator": {"executive_summary": "The Technical Analyst registers a unified bearish stance with macro and micro timeframes aligned below EMA structures, whereas the Volume & Liquidity Analyst strangely claims a bullish value area breakdown bias despite volume contraction. Concurrently, the Liquidation Heatmap Observer warns of extreme long crowding and immediate downside sweep risks near fragile 59401 support pools. Because of the direct contradiction between the Technical/Liquidation bearish alignment and the Volume Agent's divergent bullish bias, the defensive mandate strictly dictates a stand-down.", "confluence_matrix": "STRUCTURE: ALIGN/CONFLICT | VOLUME: DECAY | LIQUIDATIONS: OPPOSING", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: WEAK | OVERALL_RISK: TOXIC", "final_verdict": "SIT ON HANDS"}, "outcome": {"action": "SIT_ON_HANDS", "rejection_reason": null, "result": null, "pnl_net": 0.0, "r_multiple": 0.0}, "tier_bakeoff": {}}, "greedy": {"status": "OK", "orchestrator": {"executive_summary": "Macro and micro technical alignment remains heavily bearish with price testing structural support below Value Area Low, but volume contraction and oversold RSI convergence signal impending exhaustion. Liquidation metrics highlight crowded long positioning with an imminent downside flush risk toward 59401.31, which acts as a powerful spring before mean-reverting toward high-timeframe liquidity targets. Given the clear upside magnet targets offering net R:R exceeding 2.0, the asymmetric setup favors a long entry following the shakeout of weak longs.", "confluence_matrix": "STRUCTURE: BEARISH | VOLUME: CONTRACTION | LIQUIDATIONS: TRAP | EDGE: MEAN-REVERSION", "risk_vector": "THREAT_PROXIMITY: HIGH | MAGNET_PULL: STRONG | ASYMMETRY: FAVORABLE", "final_verdict": "GO LONG"}, "outcome": {"action": "OPENED", "magnet_parsed": true, "rejection_reason": null, "stop_loss": 59130.98, "take_profit": 60861.1, "net_rr": 2.07, "leverage": 1.11, "result": "LOSS", "resolution_method": "1m_candle", "pnl_net": -116.6694, "r_multiple": -1.1667, "mae_pct": 0.942, "mfe_pct": 1.7844}, "tier_bakeoff": {}}}}]</script>
+<script>
+(function() {
+  const scenarios = JSON.parse(document.getElementById("eval-data").textContent || "[]");
+  const tbody = document.getElementById("inspector-body");
+  const fStrat = document.getElementById("f-strat");
+  const fRegime = document.getElementById("f-regime");
+  const fVerdict = document.getElementById("f-verdict");
+  const fAction = document.getElementById("f-action");
+  const fSearch = document.getElementById("f-search");
+  const fCount = document.getElementById("f-count");
+  let openId = null;
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+  }
+
+  function fmtPrice(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? "$" + n.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) : "-";
+  }
+
+  function fmtPct(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toFixed(2) + "%" : "-";
+  }
+
+  function renderSubagentBox(title, obj, extraKey, emptyLabel) {
+    if (!obj) {
+      return "<div class='drawer-box'><h4>" + esc(title) + " (" + esc(emptyLabel) + ")</h4><div class='muted'>" + esc(emptyLabel) + "</div></div>";
+    }
+    const bias = obj.bias || "UNKNOWN";
+    const body = obj.general_analysis || obj.error || "No analysis recorded.";
+    const extra = obj[extraKey] || "";
+    return "<div class='drawer-box'><h4>" + esc(title) + " (" + esc(bias) + ")</h4><div>" + esc(body) + "</div>" +
+      (extra ? "<div class='mono-sm muted' style='margin-top:6px'>" + esc(extra) + "</div>" : "") + "</div>";
+  }
+
+  function renderBakeoffLine(st) {
+    const bake = st && st.tier_bakeoff;
+    if (!bake || !Object.keys(bake).length) return "";
+    const parts = Object.keys(bake).map(m => {
+      const cell = bake[m] || {};
+      if (cell.status === "QUOTA_EXHAUSTED" || (!cell.report && cell.status !== "SCHEMA_ERROR")) {
+        return esc(m) + ": QUOTA_EXHAUSTED (pending reset)";
+      }
+      if (cell.status === "SCHEMA_ERROR") {
+        return esc(m) + ": SCHEMA_ERROR";
+      }
+      return esc(m) + ": " + esc((cell.report && cell.report.final_verdict) || "-");
+    });
+    return "<div class='mono-sm muted' style='margin-top:6px'>Bake-off: " + parts.join(" | ") + "</div>";
+  }
+
+  function render() {
+    const strat = fStrat.value;
+    const reg = fRegime.value;
+    const verd = fVerdict.value;
+    const act = fAction.value;
+    const q = fSearch.value.trim().toLowerCase();
+
+    const filtered = scenarios.filter(s => {
+      const st = s.strategies && s.strategies[strat];
+      if (!st) return false;
+      const o = st.orchestrator || {};
+      const out = st.outcome || {};
+      const verdict = o.final_verdict || (out.action === "SCHEMA_ERROR" ? "SCHEMA_ERROR" : "SIT ON HANDS");
+      const action = out.action || "";
+      if (reg && s.regime !== reg) return false;
+      if (verd && verdict !== verd) return false;
+      if (act && action !== act) return false;
+      if (q) {
+        const tech = s.subagents && s.subagents.technical;
+        const hay = [
+          s.scenario_id, s.regime, o.executive_summary,
+          tech && tech.general_analysis, out.rejection_reason, action
+        ].filter(Boolean).join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    fCount.textContent = filtered.length + " / " + scenarios.length + " shown";
+    tbody.innerHTML = "";
+
+    filtered.forEach(s => {
+      const st = s.strategies[strat];
+      const o = st.orchestrator || {};
+      const out = st.outcome || {};
+      const verdict = o.final_verdict || (out.action === "SCHEMA_ERROR" ? "SCHEMA_ERROR" : "SIT ON HANDS");
+      const vBadge = verdict === "GO LONG" ? "badge-pass" : (verdict === "GO SHORT" || verdict === "SCHEMA_ERROR") ? "badge-neg" : "badge-neutral";
+      const resText = out.result || out.rejection_reason || out.action || "UNKNOWN";
+      const hasR = out.action === "OPENED" && out.result && out.r_multiple != null && Number.isFinite(Number(out.r_multiple));
+      const rNum = hasR ? Number(out.r_multiple) : 0;
+      const rVal = hasR ? (rNum >= 0 ? "+" : "") + rNum.toFixed(2) + "R" : "-";
+      const rCls = hasR ? (rNum > 0 ? "pos" : rNum < 0 ? "neg" : "muted") : "muted";
+
+      const tr = document.createElement("tr");
+      tr.className = "inspect-row";
+      tr.innerHTML =
+        "<td><strong>" + esc(s.scenario_id) + "</strong></td>" +
+        "<td class='mono-sm'>" + esc(s.timestamp_utc) + "</td>" +
+        "<td>" + esc(s.regime) + "</td>" +
+        "<td class='num'>" + fmtPrice(s.price) + "</td>" +
+        "<td class='num'>" + fmtPct(s.atr_15m_pct) + "</td>" +
+        "<td><span class='badge " + vBadge + "'>" + esc(verdict) + "</span></td>" +
+        "<td class='mono-sm'>" + esc(resText) + "</td>" +
+        "<td class='num " + rCls + "'>" + esc(rVal) + "</td>";
+      tr.addEventListener("click", () => {
+        openId = openId === s.scenario_id ? null : s.scenario_id;
+        render();
+      });
+      tbody.appendChild(tr);
+
+      if (openId === s.scenario_id) {
+        const dr = document.createElement("tr");
+        dr.className = "drawer-row";
+        const sub = s.subagents || {};
+        const summary = o.executive_summary || (out.action === "SCHEMA_ERROR" ? "Orchestrator or subagent reply failed schema validation (SCHEMA_ERROR)." : "No executive summary recorded.");
+        const slTp = out.net_rr ? " | Net R:R " + esc(out.net_rr) + " | SL $" + esc(out.stop_loss) + " | TP $" + esc(out.take_profit) : "";
+        dr.innerHTML = "<td colspan='8'><div class='drawer-grid'>" +
+          renderSubagentBox("Technical Analyst", sub.technical, "trend_state", "SCHEMA_ERROR") +
+          renderSubagentBox("Volume & Liquidity", sub.volume_liquidity, "magnet_target", "SCHEMA_ERROR") +
+          renderSubagentBox("Liquidation Observer", sub.liquidation_heatmap, "nearest_15m_nodes", "Disabled") +
+          "<div class='drawer-box'><h4>Orchestrator + Operator (" + esc(strat.toUpperCase()) + ")</h4><div>" + esc(summary) + "</div>" +
+          "<div class='mono-sm' style='margin-top:6px'>Action: " + esc(resText) + slTp + "</div>" +
+          renderBakeoffLine(st) + "</div>" +
+          "</div></td>";
+        tbody.appendChild(dr);
+      }
+    });
+  }
+
+  [fStrat, fRegime, fVerdict, fAction].forEach(el => el.addEventListener("change", render));
+  fSearch.addEventListener("input", render);
+  render();
+})();
+</script>
+</body>
+</html>

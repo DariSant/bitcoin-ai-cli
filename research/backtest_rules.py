@@ -54,6 +54,7 @@ def run_mechanical_backtest(
     cadence_minutes: int = 30,
     seed: int = 42,
     starting_balance: float | None = None,
+    start_after_ms: int | None = None,
 ) -> dict[str, Any]:
     """Walk forward strictly chronologically (zero look-ahead, zero AI calls) over 1m candles."""
     candles_1m = sorted(dataset["candles_1m"], key=lambda r: int(r[0]))
@@ -90,6 +91,7 @@ def run_mechanical_backtest(
     step_ms = cadence_minutes * 60_000
     base_eq = float(config.ACCOUNT_BALANCE_USDT if starting_balance is None else starting_balance)
     rng = np.random.default_rng(seed)
+    effective_start_ms = max(start_ms, int(start_after_ms)) if start_after_ms is not None else start_ms
 
     state: dict[str, dict[str, Any]] = {}
     for s in strategies:
@@ -103,13 +105,15 @@ def run_mechanical_backtest(
             "gate_skip_reasons": Counter(),
             "operator_rejections": 0,
             "rejection_reasons": Counter(),
-            "equity_curve": [[start_ms, round(base_eq, 2)]],
+            "equity_curve": [[effective_start_ms, round(base_eq, 2)]],
         }
 
     total_slots = 0
     gate_passed_slots = 0
 
     for t_ms in range(start_ms, end_ms, step_ms):
+        if start_after_ms is not None and t_ms < start_after_ms:
+            continue
         total_slots += 1
         s4h = _slice_closed(df_4h_all, end_4h, t_ms, config.ANALYSIS_CANDLES)
         s15m = _slice_closed(df_15m_all, end_15m, t_ms, config.ANALYSIS_CANDLES)
@@ -305,6 +309,7 @@ def run_mechanical_backtest(
         "dataset_meta": dataset.get("meta", {}),
         "strategy_version": config.STRATEGY_VERSION,
         "cadence_minutes": cadence_minutes,
+        "start_after_ms": start_after_ms,
         "total_slots": total_slots,
         "gate_passed_slots": gate_passed_slots,
         "gate_skip_rate_pct": round(((total_slots - gate_passed_slots) / total_slots * 100.0) if total_slots else 0.0, 2),
@@ -317,11 +322,23 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--cadence", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--last-days", type=int, default=None, help="Only record trades/skips in the last N days (earlier bars warm up indicators).")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "research" / "results" / "mechanical_backtest.json")
     args = parser.parse_args()
 
     ds = load_dataset(args.dataset)
-    report = run_mechanical_backtest(ds, cadence_minutes=args.cadence, seed=args.seed)
+    start_after_ms: int | None = None
+    if args.last_days is not None:
+        if args.last_days <= 0:
+            raise ValueError(f"--last-days must be positive, got {args.last_days}")
+        end_1m_ms = max(int(r[0]) for r in ds["candles_1m"])
+        start_after_ms = end_1m_ms - args.last_days * 86_400_000
+    report = run_mechanical_backtest(
+        ds,
+        cadence_minutes=args.cadence,
+        seed=args.seed,
+        start_after_ms=start_after_ms,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for strat, m in report["strategies"].items():

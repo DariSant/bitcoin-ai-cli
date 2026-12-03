@@ -396,11 +396,11 @@ def build_skill_orchestrator_prompt(
     strategy: str,
     tech_report: dict,
     vol_report: dict,
-    liq_report: dict,
+    liq_report: dict | None,
     current_price: float,
     candidate_targets: dict | None = None,
 ) -> str:
-    """Skill-driven prompt for Defensive or Greedy Orchestrator synthesizing all 3 subagents."""
+    """Skill-driven prompt for Defensive or Greedy Orchestrator synthesizing subagent reports."""
     if strategy == "defensive":
         skill_name = "orchestrator-defensive"
     elif strategy == "greedy":
@@ -419,12 +419,17 @@ def build_skill_orchestrator_prompt(
             "\n--- OPERATOR-VALIDATED TARGET CANDIDATES (net R:R >= MIN_RR_NET) ---\n"
             f"{json.dumps(valid_targets, indent=2)}\n"
         )
+    liq_block = (
+        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"
+        if liq_report is not None
+        else "Liquidation Heatmap Observer Report:\nDISABLED (operating in 2-subagent no-liquidation mode; ignore liquidation confluence requirements and evaluate purely on Technical + Volume/Liquidity reports).\n"
+    )
     return (
         f"{instructions}\n\n"
         f"--- SUB-AGENT REPORTS ---\n"
         f"Technical Analyst Report:\n{json.dumps(tech_report, indent=2)}\n\n"
         f"Volume & Liquidity Report:\n{json.dumps(vol_report, indent=2)}\n\n"
-        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"
+        f"{liq_block}"
         f"{targets_block}\n"
         f"--- CURRENT 15m MARKET DATA (For Context) ---\n"
         f"Price: ${current_price}\n"

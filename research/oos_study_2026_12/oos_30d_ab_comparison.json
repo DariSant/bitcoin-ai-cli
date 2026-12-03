@@ -1,0 +1,811 @@
+{
+  "generated_at_utc": "2026-12-03T22:08:04.365038Z",
+  "matched_snapshots": 12,
+  "window_start_utc": "2026-11-06T08:00:00Z",
+  "window_end_utc": "2026-12-02T00:00:00Z",
+  "liquidation_source": "REAL_BINANCE_FAPI",
+  "strategies": {
+    "defensive": {
+      "no_liq": {
+        "snapshots": 12,
+        "verdicts": {
+          "GO SHORT": 9,
+          "SIT ON HANDS": 3
+        },
+        "sit_rate_pct": 25.0,
+        "opened_trades": 5,
+        "outcomes": {
+          "WIN": 1,
+          "LOSS": 2,
+          "TIME_EXIT": 2
+        },
+        "win_rate_pct": 33.3,
+        "avg_r": 0.261,
+        "total_r": 1.307,
+        "rejections": {
+          "RR_TOO_LOW": 3,
+          "INVALID_DIRECTION": 1
+        }
+      },
+      "with_liq": {
+        "snapshots": 12,
+        "verdicts": {
+          "GO SHORT": 7,
+          "SIT ON HANDS": 5
+        },
+        "sit_rate_pct": 41.7,
+        "opened_trades": 3,
+        "outcomes": {
+          "WIN": 1,
+          "LOSS": 1,
+          "TIME_EXIT": 1
+        },
+        "win_rate_pct": 50.0,
+        "avg_r": 0.619,
+        "total_r": 1.857,
+        "rejections": {
+          "RR_TOO_LOW": 3,
+          "INVALID_DIRECTION": 1
+        }
+      },
+      "delta_avg_r": 0.358,
+      "delta_total_r": 0.55,
+      "verdict_flips": 2,
+      "flip_rate_pct": 16.7,
+      "helped": 1,
+      "hurt": 1,
+      "neutral": 0,
+      "cum_r_series": [
+        {
+          "timestamp_utc": "2026-11-06T08:00:00Z",
+          "scenario_id": "SYN-001",
+          "no_liq_cum_r": 0.0,
+          "with_liq_cum_r": 0.0
+        },
+        {
+          "timestamp_utc": "2026-11-10T10:00:00Z",
+          "scenario_id": "SYN-002",
+          "no_liq_cum_r": 1.767,
+          "with_liq_cum_r": 1.767
+        },
+        {
+          "timestamp_utc": "2026-11-13T04:00:00Z",
+          "scenario_id": "SYN-003",
+          "no_liq_cum_r": 1.767,
+          "with_liq_cum_r": 1.767
+        },
+        {
+          "timestamp_utc": "2026-11-13T10:00:00Z",
+          "scenario_id": "SYN-004",
+          "no_liq_cum_r": 0.595,
+          "with_liq_cum_r": 0.595
+        },
+        {
+          "timestamp_utc": "2026-11-13T12:00:00Z",
+          "scenario_id": "SYN-005",
+          "no_liq_cum_r": -0.578,
+          "with_liq_cum_r": 0.595
+        },
+        {
+          "timestamp_utc": "2026-11-14T00:00:00Z",
+          "scenario_id": "SYN-006",
+          "no_liq_cum_r": -0.578,
+          "with_liq_cum_r": 0.595
+        },
+        {
+          "timestamp_utc": "2026-11-15T00:00:00Z",
+          "scenario_id": "SYN-007",
+          "no_liq_cum_r": -0.578,
+          "with_liq_cum_r": 0.595
+        },
+        {
+          "timestamp_utc": "2026-11-18T02:00:00Z",
+          "scenario_id": "SYN-008",
+          "no_liq_cum_r": 0.684,
+          "with_liq_cum_r": 1.857
+        },
+        {
+          "timestamp_utc": "2026-11-23T22:00:00Z",
+          "scenario_id": "SYN-009",
+          "no_liq_cum_r": 0.684,
+          "with_liq_cum_r": 1.857
+        },
+        {
+          "timestamp_utc": "2026-11-27T20:00:00Z",
+          "scenario_id": "SYN-010",
+          "no_liq_cum_r": 1.308,
+          "with_liq_cum_r": 1.857
+        },
+        {
+          "timestamp_utc": "2026-12-01T12:00:00Z",
+          "scenario_id": "SYN-011",
+          "no_liq_cum_r": 1.308,
+          "with_liq_cum_r": 1.857
+        },
+        {
+          "timestamp_utc": "2026-12-02T00:00:00Z",
+          "scenario_id": "SYN-012",
+          "no_liq_cum_r": 1.308,
+          "with_liq_cum_r": 1.857
+        }
+      ]
+    },
+    "greedy": {
+      "no_liq": {
+        "snapshots": 12,
+        "verdicts": {
+          "GO SHORT": 9,
+          "GO LONG": 2,
+          "SIT ON HANDS": 1
+        },
+        "sit_rate_pct": 8.3,
+        "opened_trades": 8,
+        "outcomes": {
+          "WIN": 2,
+          "LOSS": 4,
+          "TIME_EXIT": 2
+        },
+        "win_rate_pct": 33.3,
+        "avg_r": 0.148,
+        "total_r": 1.186,
+        "rejections": {
+          "RR_TOO_LOW": 3
+        }
+      },
+      "with_liq": {
+        "snapshots": 12,
+        "verdicts": {
+          "GO SHORT": 9,
+          "GO LONG": 3
+        },
+        "sit_rate_pct": 0.0,
+        "opened_trades": 9,
+        "outcomes": {
+          "WIN": 2,
+          "LOSS": 5,
+          "TIME_EXIT": 2
+        },
+        "win_rate_pct": 28.6,
+        "avg_r": 0.008,
+        "total_r": 0.073,
+        "rejections": {
+          "RR_TOO_LOW": 3
+        }
+      },
+      "delta_avg_r": -0.14,
+      "delta_total_r": -1.113,
+      "verdict_flips": 1,
+      "flip_rate_pct": 8.3,
+      "helped": 0,
+      "hurt": 1,
+      "neutral": 0,
+      "cum_r_series": [
+        {
+          "timestamp_utc": "2026-11-06T08:00:00Z",
+          "scenario_id": "SYN-001",
+          "no_liq_cum_r": 0.0,
+          "with_liq_cum_r": 0.0
+        },
+        {
+          "timestamp_utc": "2026-11-10T10:00:00Z",
+          "scenario_id": "SYN-002",
+          "no_liq_cum_r": 1.767,
+          "with_liq_cum_r": 1.767
+        },
+        {
+          "timestamp_utc": "2026-11-13T04:00:00Z",
+          "scenario_id": "SYN-003",
+          "no_liq_cum_r": 1.767,
+          "with_liq_cum_r": 1.767
+        },
+        {
+          "timestamp_utc": "2026-11-13T10:00:00Z",
+          "scenario_id": "SYN-004",
+          "no_liq_cum_r": 0.595,
+          "with_liq_cum_r": 0.595
+        },
+        {
+          "timestamp_utc": "2026-11-13T12:00:00Z",
+          "scenario_id": "SYN-005",
+          "no_liq_cum_r": -0.578,
+          "with_liq_cum_r": -0.578
+        },
+        {
+          "timestamp_utc": "2026-11-14T00:00:00Z",
+          "scenario_id": "SYN-006",
+          "no_liq_cum_r": -1.748,
+          "with_liq_cum_r": -1.748
+        },
+        {
+          "timestamp_utc": "2026-11-15T00:00:00Z",
+          "scenario_id": "SYN-007",
+          "no_liq_cum_r": -1.748,
+          "with_liq_cum_r": -1.748
+        },
+        {
+          "timestamp_utc": "2026-11-18T02:00:00Z",
+          "scenario_id": "SYN-008",
+          "no_liq_cum_r": -0.486,
+          "with_liq_cum_r": -0.486
+        },
+        {
+          "timestamp_utc": "2026-11-23T22:00:00Z",
+          "scenario_id": "SYN-009",
+          "no_liq_cum_r": -0.486,
+          "with_liq_cum_r": -1.599
+        },
+        {
+          "timestamp_utc": "2026-11-27T20:00:00Z",
+          "scenario_id": "SYN-010",
+          "no_liq_cum_r": 0.138,
+          "with_liq_cum_r": -0.975
+        },
+        {
+          "timestamp_utc": "2026-12-01T12:00:00Z",
+          "scenario_id": "SYN-011",
+          "no_liq_cum_r": 2.354,
+          "with_liq_cum_r": 1.241
+        },
+        {
+          "timestamp_utc": "2026-12-02T00:00:00Z",
+          "scenario_id": "SYN-012",
+          "no_liq_cum_r": 1.187,
+          "with_liq_cum_r": 0.074
+        }
+      ]
+    }
+  },
+  "flip_attribution": [
+    {
+      "scenario_id": "SYN-005",
+      "timestamp_utc": "2026-11-13T12:00:00Z",
+      "regime": "uptrend",
+      "strategy": "defensive",
+      "no_liq_verdict": "GO SHORT",
+      "with_liq_verdict": "SIT ON HANDS",
+      "no_liq_r": -1.173,
+      "with_liq_r": 0.0,
+      "delta_r": 1.173,
+      "verdict_effect": "HELPED",
+      "liq_summary": "[NEUTRAL] The 15m liquidation map reveals a localized upside asymmetry ratio of 1.602 with dense short liquidation clusters starting just 0.405% above current price at 69570.84, driven heavily by 100x and 50x leverage. Meanwhile, the 4h macro map shows deeper downside support and a broader distribution of liquidity, with heavy long liquidation pools resting around 66889.66 (-3.464%). Elevated long-short ratio of 2.076 combined with high 100x leverage concentrations indicates persistent structural long crowding underneath. | ABOVE: 69570.84 (0.405%) | BELOW: 68877.89 (-0.595%) | IMBALANCE: UPSIDE_POOL",
+      "no_liq_summary": "The macro and micro technical frameworks confirm a strong bearish continuation as price trades below the 4H EMA hierarchy and tests immediate resistance at 69551.6. Volume and liquidity metrics validate this breakdown, showing decisive rejection and breaking below the Value Area Low into a downward liquidity void toward the 67449.0 target. With liquidation monitoring disabled, the alignment between bearish structural bias and supportive volume contraction dynamics offers an asymmetric short execution path. Consequently, the quantitative engine mandates immediate deployment of a short position.",
+      "with_liq_summary": "Despite macro bearish technical alignment and downward volume expansion breaking key value areas, the liquidation heatmap flags a high-density short squeeze risk sitting just 0.405 percent overhead at 69570.84 alongside extreme long crowding. Operating under the Defensive Capital Preservation mandate, this impending upside asymmetry and opposing liquidation cluster invalidates the clean execution path for a short entry. Therefore, the orchestrator stands down to prevent engaging directly into a high-leverage liquidity trap."
+    },
+    {
+      "scenario_id": "SYN-010",
+      "timestamp_utc": "2026-11-27T20:00:00Z",
+      "regime": "high_vol_spike",
+      "strategy": "defensive",
+      "no_liq_verdict": "GO SHORT",
+      "with_liq_verdict": "SIT ON HANDS",
+      "no_liq_r": 0.624,
+      "with_liq_r": 0.0,
+      "delta_r": -0.624,
+      "verdict_effect": "HURT",
+      "liq_summary": "[BEARISH] Price trades at 59886.0 with a high long/short ratio of 2.028 and a slight positive funding rate of 0.000012. The 15m liquidation map reveals a modest asymmetry ratio of 1.156 favoring the UPSIDE_POOL, with nearest short liquidations at 60599.84 (+1.192%) and nearest long liquidations at 59346.48 (-0.901%). On the 4h macro timeframe, the asymmetry ratio widens to 1.725 with dense short liquidity clusters further above at 62520.50 (+4.399%) and substantive long pools below at 58479.27 (-2.349%). CROWDED_LONGS face immediate cascade risk given heavy leverage clustering just beneath current price. | ABOVE: 60599.84 (1.192%) | BELOW: 59346.48 (-0.901%) | IMBALANCE: UPSIDE_POOL",
+      "no_liq_summary": "Both macro and micro technical timeframes confirm a unified bearish alignment, with price trading below major EMAs and exhibiting decaying momentum as it approaches key support. Volume and liquidity analysis validate this downward pressure, showing structural rejection below the Value Area Low and active rotation toward a clean liquidity void at the 57840 target. With the liquidation heatmap observer disabled and technicals strongly aligned with bearish volume expansion, the execution path remains clean and unobstructed toward the downside target.",
+      "with_liq_summary": "The technical and volume subagents exhibit clear bearish alignment, with price breaking below the value area low and showing structural expansion toward downside liquidity targets. However, the liquidation heatmap flags crowded long positioning and an immediate 15m downside cluster at 59346.48, which directly opposes the volume magnet target at 57840.57 and violates defensive capital preservation protocols. Under defensive mandates requiring unhindered execution paths without conflicting squeeze risks or volume contraction at tests, the system must stand down."
+    },
+    {
+      "scenario_id": "SYN-009",
+      "timestamp_utc": "2026-11-23T22:00:00Z",
+      "regime": "chop_range",
+      "strategy": "greedy",
+      "no_liq_verdict": "SIT ON HANDS",
+      "with_liq_verdict": "GO LONG",
+      "no_liq_r": 0.0,
+      "with_liq_r": -1.113,
+      "delta_r": -1.113,
+      "verdict_effect": "HURT",
+      "liq_summary": "[BEARISH] The 15m and 4h liquidation structures reveal immediate downside density with heavy long liquidations clustered just below current price at 61155.25 (0.25% distance) and 60710.45 (0.98% distance). The asymmetry ratio favors a DOWNSIDE_POOL draw in the short-term, supported by a high long/short ratio of 1.637 and positive funding indicating CROWDED_LONGS. Short liquidations are further away, starting at 61893.55 on the 4h scale, creating a fragile pocket vulnerable to a sweep toward macro support. | ABOVE: 62186.49 (1.431%) | BELOW: 60710.45 (-0.976%) | IMBALANCE: DOWNSIDE_POOL",
+      "no_liq_summary": "The market structure exhibits a persistent bearish hierarchy on the 4H timeframe, with price currently testing critical support levels after breaking below the 4H value area. While volume is currently contracting, the technical alignment remains aggressively bearish, confirming institutional rejection at higher price levels. Despite the existence of opportunistic long targets, current price action remains trapped beneath major EMA resistance, indicating that the prevailing trend discovery phase outweighs the speculative upside potential.",
+      "with_liq_summary": "The macroeconomic structure remains decisively bearish with price trading below major 4H EMAs, while volume contracts as price breaches 4H value. However, the liquidation heatmap highlights an immediate downside long liquidation cluster at 61155.25 acting as a primary magnet, paired with crowded longs and positive funding. Under the Greedy asymmetric mandate, this near-term downside sweep toward structural support presents a high-R/R long reloading opportunity targeting the 4H swing high at 64572.8."
+    }
+  ],
+  "matched_rows": [
+    {
+      "scenario_id": "SYN-001",
+      "timestamp_utc": "2026-11-06T08:00:00Z",
+      "t_ms": 1793952000000,
+      "regime": "chop_range",
+      "price": 75572.8,
+      "atr_15m_pct": 0.339,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] Current price at 75572.8 is positioned between 15m and 4h liquidation pools. The 15m timeframe shows immediate downside proximity to long liquidations at 75219.17 (-0.468%) versus upside short liquidations at 76450.93 (+1.162%), presenting a DOWNSIDE_POOL draw in the short term. The 4h timeframe exhibits heavy macro clusters, with a massive long liquidation wall at 74771.4 (-1.06%) holding 37.7M USD against an upside short cluster at 77048.7 (+1.953%). High long/short ratio of 2.19 and positive funding indicate aggressive long positioning. | ABOVE: 76450.93 (1.162%) | BELOW: 75219.17 (-0.468%) | IMBALANCE: DOWNSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The technical analyst reports complete bearish alignment across both 4H and 15m timeframes, with momentum accelerating toward calculated support as price breaks below the Value Area Low. Volume and liquidity metrics confirm this breakdown, exhibiting clear expansion above the VMA and targeting a liquidity void located 0.55% below current levels. Given the strict Defensive mandate and the absolute alignment between structural and volume subagents, the execution path remains clean and unobstructed toward the downside magnet.",
+          "with_liq_summary": "The technical analyst and volume flow reports confirm complete bearish alignment across both macro 4H and micro 15m timeframes, backed by expanding volume on the breakout below the value area low. The liquidation heatmap observer highlights crowded long positioning with a pronounced downside liquidity pool and negative imbalance, driving price smoothly toward calculated downside targets without immediate opposing resistance walls. With three-way confluence fully satisfied under the capital preservation mandate, the system initiates a short execution path."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The technical and volume analyses confirm a robust bearish continuation setup, with macro and micro timeframes perfectly aligned in a downward trend. Price has decisively broken below the 4H value area low (VAL) with expanding volume, signaling aggressive institutional selling and a clean path into the liquidity void below. Given the lack of immediate counter-liquidation constraints and a clear momentum acceleration toward calculated support targets, the setup favors aggressive continuation to the downside.",
+          "with_liq_summary": "Macro and micro technical structures confirm a bearish alignment with price breaking below the value area low accompanied by expanding volume. Liquidation heatmap observations reveal heavy crowded long positioning with a substantial downside long liquidation cluster acting as an active gravitational magnet. With downside imbalance and accelerating momentum toward calculated support, the setup heavily favors a continuation short targeting lower liquidity pools."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-002",
+      "timestamp_utc": "2026-11-10T10:00:00Z",
+      "t_ms": 1794304800000,
+      "regime": "chop_range",
+      "price": 74481.9,
+      "atr_15m_pct": 0.257,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] The 15m and 4h liquidation structures reveal immediate downside density clustered closely to spot price, with long liquidations resting at -0.49% (15m) and -0.299% (4h). Long/short ratio is heavily skewed at 2.358 alongside negative open interest delta, indicating high SQUEEZE_RISK for longs. The asymmetry ratio favors a DOWNSIDE_POOL draw in the short term, despite an upside pool present above 75.1k. | ABOVE: 75478.41 (1.338%) | BELOW: 74117.08 (-0.49%) | IMBALANCE: DOWNSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "WIN",
+          "with_liq_result": "WIN",
+          "no_liq_r": 1.767,
+          "with_liq_r": 1.767,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro technical structures are firmly aligned in a bearish configuration with price trading below all major EMA thresholds. Volume and liquidity analysis confirm a decisive breakdown below the Value Area Low with continuing expansion toward lower targets, though current volume is contracting slightly during local testing. Given that the liquidation layer is disabled, the technical and volume alignment strongly supports continuation toward the 4h swing low target without immediate structural impedance.",
+          "with_liq_summary": "Macro and micro structures remain strictly bearish with price sitting below key EMA thresholds on both 4H and 15M timeframes. Volume and liquidity metrics confirm a breakdown below Value Area Low with a liquidity void driving expansion toward the 73,333.0 structural target. Liquidation heatmaps reveal crowded long positions and high squeeze risk toward downside density pools, supporting an aligned bearish continuation."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "WIN",
+          "with_liq_result": "WIN",
+          "no_liq_r": 1.767,
+          "with_liq_r": 1.767,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro structures are strictly bearish with price trading below all major EMA thresholds on both 4h and 15m timeframes. Volume and liquidity reports confirm a decisive breakout below value area low with ongoing expansion toward the 4h swing low target at 73333.0. Although liquidation heatmap data is disabled, the technical alignment and institutional volume rejection present a clear continuation setup for short positioning.",
+          "with_liq_summary": "Macro and micro structures are strictly bearish with price breaking below the value area low, supported by volume contraction and aggressive downside liquidity clustering. Crowded longs and high leverage sitting just beneath spot at the -0.299% and -0.49% markers create an immediate liquidation magnet draw toward the 73333.0 target. Under the Greedy Asymmetric mandate, the alignment of bearish trend continuation, high long squeeze risk, and a clear downside pool makes this an optimal short execution setup."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-003",
+      "timestamp_utc": "2026-11-13T04:00:00Z",
+      "t_ms": 1794542400000,
+      "regime": "high_vol_spike",
+      "price": 68930.4,
+      "atr_15m_pct": 0.582,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] Price is currently trading at 68930.4 with an asymmetrical 15m liquidation map showing dense long liquidation clusters closely gathered underneath (nearest at -0.693% with high density score 0.692 at 68251.37). The 4h macro map displays heavier upside notional pools further out above 72972.72. High long/short ratio of 2.153 to 2.306 combined with negative OI delta indicates prevalent crowded longs vulnerable to a downside sweep. | ABOVE: 71991.07 (4.44%) | BELOW: 68452.47 (-0.693%) | IMBALANCE: DOWNSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro timeframes exhibit strict structural alignment in a bearish trend while volume shows aggressive expansion through liquidity voids downward. Price action is currently testing calculated support with oversold RSI conditions and high volume confirming downward momentum. Given that the liquidation observer is disabled and both technical and volume/liquidity reports confirm strong bearish alignment with a clean execution path toward the calculated magnet target, the trade setup satisfies all defensive execution criteria.",
+          "with_liq_summary": "Macro and micro timeframes exhibit strict structural bearish alignment while volume expands aggressively through liquidity voids as price breaks below Value Area Lows. Liquidation heatmap data confirms crowded long positioning with dense downside liquidation clusters acting as a direct magnet target without opposing counter-squeeze walls. All three subagents align perfectly on a bearish bias with a clean execution path toward downside liquidity targets."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The technical and volume reports reveal severe downward momentum expansion as price aggressively breaks below the Value Area Low on heavy volume exceeding 2.8x VMA. With macro and micro timeframes in strict bearish alignment and oversold RSI confirming strong downside pressure into nearby support, the path of least resistance favors continuation. Although liquidation data is disabled, the volume-driven breakout discovery directly targeting the calculated magnet at 68489.3 offers a high-probability asymmetric short setup.",
+          "with_liq_summary": "The structural macro and micro timeframes align strictly in a bearish trend while actively testing calculated support levels with severely oversold RSI conditions signaling momentum decay. Volume metrics confirm aggressive expansion through value area lows as price drives toward a downside liquidity void. Simultaneously, heavy long crowding and nearby dense liquidation clusters directly beneath current price act as a powerful downside magnet for a continuation flush."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-004",
+      "timestamp_utc": "2026-11-13T10:00:00Z",
+      "t_ms": 1794564000000,
+      "regime": "uptrend",
+      "price": 69074.7,
+      "atr_15m_pct": 0.442,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] 15m liquidation map reveals dense short clusters beginning at 69404.01 (+0.48%) acting as a near-term UPSIDE_POOL, while 4h macro liquidity features a heavier DOWNSIDE_POOL down to 66889.66 (-3.16%). High long-short ratio of 2.105 combined with positive funding highlights SWEEP_IMBALANCE leaning toward CROWDED_LONGS. | ABOVE: 69404.01 (+0.48%) | BELOW: 68587.17 (-0.71%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": -1.172,
+          "with_liq_r": -1.172,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro structures show unified bearish alignment across all timeframes, with price breaking below value into a confirmed liquidity void. Volume expansion significantly exceeds the 20-period VMA, validating strong downward directional momentum toward the calculated 67,449 target. With the liquidation module disabled and technical and volume subagents fully aligned, the setup exhibits a clean execution path with strong net risk-to-reward metrics.",
+          "with_liq_summary": "Macro and micro structures exhibit unified bearish alignment as price breaks below value area lows into an active liquidity void. Volume expansion confirms institutional selling pressure, supported by a crowded long positioning profile and high funding rates. Downside liquidation clusters at 67,449 provide a clean execution path with strong magnet pull and favorable risk-reward metrics."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": -1.172,
+          "with_liq_r": -1.172,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro structures are strictly bearish with price breaking below the value area into a liquidity void supported by expanding volume metrics well above 20-period averages. The technical trend alignment toward the downside is confirmed by institutional rejection at value area boundaries and high volume expansion. With valid short target candidates yielding an estimated net risk-reward ratio of 2.72, the setup presents a compelling continuation edge toward the 67449.0 magnet level.",
+          "with_liq_summary": "The structural framework demonstrates a firm macro and micro bearish alignment, reinforced by price breaking below value area lows into a liquidity void with expanding volume. Crowded long positioning paired with positive funding and a heavy downside liquidation pool creates an aggressive downside magnet target. Given the robust risk-to-reward metrics and lack of contradictory mean-reversion filters, the setup heavily favors continuation toward lower liquidity nodes."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-005",
+      "timestamp_utc": "2026-11-13T12:00:00Z",
+      "t_ms": 1794571200000,
+      "regime": "uptrend",
+      "price": 69290.2,
+      "atr_15m_pct": 0.377,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[NEUTRAL] The 15m liquidation map reveals a localized upside asymmetry ratio of 1.602 with dense short liquidation clusters starting just 0.405% above current price at 69570.84, driven heavily by 100x and 50x leverage. Meanwhile, the 4h macro map shows deeper downside support and a broader distribution of liquidity, with heavy long liquidation pools resting around 66889.66 (-3.464%). Elevated long-short ratio of 2.076 combined with high 100x leverage concentrations indicates persistent structural long crowding underneath. | ABOVE: 69570.84 (0.405%) | BELOW: 68877.89 (-0.595%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "SIT ON HANDS",
+          "flipped": true,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "SIT_ON_HANDS",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "SIT_ON_HANDS",
+          "no_liq_r": -1.173,
+          "with_liq_r": 0.0,
+          "delta_r": 1.173,
+          "verdict_effect": "HELPED",
+          "no_liq_summary": "The macro and micro technical frameworks confirm a strong bearish continuation as price trades below the 4H EMA hierarchy and tests immediate resistance at 69551.6. Volume and liquidity metrics validate this breakdown, showing decisive rejection and breaking below the Value Area Low into a downward liquidity void toward the 67449.0 target. With liquidation monitoring disabled, the alignment between bearish structural bias and supportive volume contraction dynamics offers an asymmetric short execution path. Consequently, the quantitative engine mandates immediate deployment of a short position.",
+          "with_liq_summary": "Despite macro bearish technical alignment and downward volume expansion breaking key value areas, the liquidation heatmap flags a high-density short squeeze risk sitting just 0.405 percent overhead at 69570.84 alongside extreme long crowding. Operating under the Defensive Capital Preservation mandate, this impending upside asymmetry and opposing liquidation cluster invalidates the clean execution path for a short entry. Therefore, the orchestrator stands down to prevent engaging directly into a high-leverage liquidity trap."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": -1.173,
+          "with_liq_r": -1.173,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The structural thesis reveals a firm macro and micro bearish trend continuation, confirmed by price breaking below the 4H Value Area Low and testing overhead resistance. Volume contraction combined with institutional rejection indicates a strong downward liquidity void acting as a natural magnet toward the 4h swing low target at 67449.0. Operating under the Greedy Asymmetric mandate, the setup presents a clean high-probability short opportunity with a validated net R:R of 3.11 clearing minimum requirements.",
+          "with_liq_summary": "The structural macro and micro trends are firmly bearish with price breaking below the Value Area Low on contracting volume, confirming a liquidity void downward. A dense short liquidation pool sits merely 0.405% overhead at 69570.84 fueled by heavy 100x and 50x leverage, creating a pristine short squeeze opportunity into resistance. With a high long-short crowding ratio of 2.076 and downside targets extending toward 67449.0 offering an estimated net R:R of 3.11, the setup triggers a high-conviction short execution."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-006",
+      "timestamp_utc": "2026-11-14T00:00:00Z",
+      "t_ms": 1794614400000,
+      "regime": "downtrend",
+      "price": 68279.8,
+      "atr_15m_pct": 0.381,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] Price is trading at 68279.8 with positive OI delta and an elevated long/short ratio around 2.1. The 15m liquidation map reveals dense short clusters above starting at 69366.34 (+1.59%) and long clusters below starting at 67811.27 (-0.69%). On the 4h macro timeframe, massive long liquidation density accumulates further down near 66970.14 (-1.92%) and 66661.5 (-2.37%), creating a distinct downside liquidity draw despite near-term short pools. | ABOVE: 69366.34 (1.59%) | BELOW: 67811.27 (-0.69%) | IMBALANCE: DOWNSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "INVALID_DIRECTION",
+          "with_liq_result": "INVALID_DIRECTION",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro timeframes confirm strong bearish alignment with price severely extended below all key EMAs while testing calculated support. Volume analysis reveals active contraction during the downside probe into a liquidity void below the Value Area Low. Given the total alignment between technical and volume subagents along with disabled liquidation risks, a high-probability continuation short setup is validated.",
+          "with_liq_summary": "The technical analyst, volume monitor, and liquidation observer all align cleanly in a bearish direction, supported by macro and micro structural convergence and aggressive downside liquidity draws. Despite contracting volume on the immediate downside probe, price sits deeply below the 4H POC within a liquidity void while heavily crowded longs create an active downside squeeze risk. With the nearest 15m and 4H liquidation clusters favoring a lower sweep toward macro imbalances and no opposing barriers blocking the descent, conditions satisfy the defensive mandate."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO LONG",
+          "with_liq_verdict": "GO LONG",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": -1.17,
+          "with_liq_r": -1.17,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The macro and micro timeframes reflect deep bearish alignment, with price heavily extended below key EMAs and probing new lows on contracting volume. Despite institutional rejection near value area lows and a liquidity void separating spot from the lower target magnet, the ongoing volume contraction signals exhaustion rather than strong initiative selling. Given the exceptionally high risk-to-reward profile offered by the target candidate and the absence of strong upside counter-pressure, an asymmetric mean-reversion setup is warranted.",
+          "with_liq_summary": "Macro and micro timeframes show bearish alignment with price severely extended below EMAs, while volume contracts on the downside probe below VAL, indicating seller exhaustion rather than aggressive initiative selling. Despite crowded longs and downside liquidity pools acting as a magnet, the combination of oversold RSI decay, volume contraction on breakdown, and an attractive mean-reversion target at the 15m Value Area High provides a high-asymmetry long setup. The market presents a classic oversold bounce/mean-reversion opportunity against structural support."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-007",
+      "timestamp_utc": "2026-11-15T00:00:00Z",
+      "t_ms": 1794700800000,
+      "regime": "high_vol_spike",
+      "price": 64130.5,
+      "atr_15m_pct": 0.825,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] The 15m liquidation map shows an asymmetry ratio of 1.938 favoring the UPSIDE_POOL with dense short clusters starting at +3.334%. On the macro 4h timeframe, the asymmetry ratio is balanced at 1.014, but price sits precariously close to a high-leverage 100x long cluster just -0.264% away at 63961.24. High long-short ratios (1.803) and positive funding indicate CROWDED_LONGS, creating immediate downside cascade risk despite distant upside draws. | ABOVE: 66268.57 (3.334%) | BELOW: 63135.03 (-1.552%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro timeframes exhibit complete alignment in bearish structure as price breaks below key value areas with expanding volume confirmation. Technical and volume analysts strongly agree on downward continuation toward calculated liquidity targets with high seller acceptance. Since the liquidation heatmap observer is disabled and no conflicting signals exist between the active subagents, conditions favor a clean short execution.",
+          "with_liq_summary": "Macro and micro timeframes exhibit firm alignment in bearish structure with price trading below key moving averages and rejecting value nodes. Volume expansion supports the downside break into a liquidity void toward the 63271 target. Although 4h long clusters sit in close proximity, crowded long positioning and cascade risks confirm a bearish continuation environment."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "REJECTED",
+          "with_liq_action": "REJECTED",
+          "no_liq_result": "RR_TOO_LOW",
+          "with_liq_result": "RR_TOO_LOW",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The market exhibits a synchronized bearish macro and micro structure, with price firmly rejected below value area lows and trading underneath all key exponential moving average hierarchies. Volume analysis confirms heavy selling pressure and seller expansion as price drives toward a structural support level and liquidity void at 63271.0. Given the strong downward continuation metrics and lack of opposing bullish volume, the asymmetric edge favors aggressive short continuation.",
+          "with_liq_summary": "The technical structure is firmly bearish with macro and micro timeframes aligned below all moving average hierarchies and testing key support. Volume confirms heavy selling pressure with an expansion below value, targeting an immediate liquidation void and downside magnet. Furthermore, crowded long positioning and a high-leverage long cluster directly beneath current prices amplify immediate downside cascade risk."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-008",
+      "timestamp_utc": "2026-11-18T02:00:00Z",
+      "t_ms": 1794967200000,
+      "regime": "downtrend",
+      "price": 64273.5,
+      "atr_15m_pct": 0.368,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] The 15m liquidation map reveals heavy 50x to 100x short clusters starting at 65342.32 (1.66% above) and long clusters beginning at 64012.44 (0.41% below). With an asymmetry ratio of 1.158 on the 15m, near-term upside pools slightly outweigh downside pools, while the 4h macro map shows denser structural long liquidation pools down to 62703.46 (2.44% below) with an asymmetry ratio of 0.874. Given the elevated long-short ratio of 1.817 and positive funding, the market exhibits localized CROWDED_LONGS vulnerable to a sweep toward the nearest downside liquidity. | ABOVE: 65342.32 (1.66%) | BELOW: 64012.44 (-0.41%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "TIME_EXIT",
+          "with_liq_result": "TIME_EXIT",
+          "no_liq_r": 1.262,
+          "with_liq_r": 1.262,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The portfolio orchestrator has evaluated the reports from the technical and volume analysis subagents under the capital preservation mandate, noting disabled liquidation monitoring. Both macro and micro technical structures demonstrate unified bearish alignment with price trading below the core EMA hierarchy. Volume and liquidity metrics confirm downward rotation following a decisive breakdown below the 4H value area low, opening a clean liquidity void toward the 62015.52 target. Given strong directional alignment between technicals and volume with a clean execution path, conditions satisfy requirements for a short execution.",
+          "with_liq_summary": "The technical analysis demonstrates a fully aligned bearish macro and micro structure with price trading below the EMA hierarchy, supported by volume expansion and value area breakdown below 4H VAL. While momentum exhibits mild decay, the liquidation heatmap highlights vulnerable crowded longs and a clear liquidity void heading toward lower magnet targets. With all three subagents aligned bearishly and no imminent opposing liquidation walls blocking the path, the setup satisfies the strict capital preservation mandate for execution."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "TIME_EXIT",
+          "with_liq_result": "TIME_EXIT",
+          "no_liq_r": 1.262,
+          "with_liq_r": 1.262,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The market displays aligned bearish structure across macro and micro timeframes with price breaking below the 4H Value Area low, accompanied by strong volume expansion. Momentum indicators demonstrate a decay state while rotating inside 15m value, signaling a clear continuation path toward downside liquidity voids and swing low targets. With estimated net risk-reward metrics clearing minimum thresholds toward the 62015 support cluster, institutional flow heavily favors a short continuation strategy.",
+          "with_liq_summary": "The macro and micro timeframe structures exhibit unified bearish alignment with price breaking below the 4h Value Area low and rotating downward through a liquidity void. Volume expansion confirms institutional initiative, matching the technical breakdown and supporting a continuation setup. With crowded longs and negative liquidation asymmetry near the downside nodes, price is primed to hunt the nearest 15m and 4h structural liquidity pools."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-009",
+      "timestamp_utc": "2026-11-23T22:00:00Z",
+      "t_ms": 1795471200000,
+      "regime": "chop_range",
+      "price": 61309.0,
+      "atr_15m_pct": 0.594,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] The 15m and 4h liquidation structures reveal immediate downside density with heavy long liquidations clustered just below current price at 61155.25 (0.25% distance) and 60710.45 (0.98% distance). The asymmetry ratio favors a DOWNSIDE_POOL draw in the short-term, supported by a high long/short ratio of 1.637 and positive funding indicating CROWDED_LONGS. Short liquidations are further away, starting at 61893.55 on the 4h scale, creating a fragile pocket vulnerable to a sweep toward macro support. | ABOVE: 62186.49 (1.431%) | BELOW: 60710.45 (-0.976%) | IMBALANCE: DOWNSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "SIT ON HANDS",
+          "with_liq_verdict": "SIT ON HANDS",
+          "flipped": false,
+          "no_liq_action": "SIT_ON_HANDS",
+          "with_liq_action": "SIT_ON_HANDS",
+          "no_liq_result": "SIT_ON_HANDS",
+          "with_liq_result": "SIT_ON_HANDS",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The Technical Analyst report indicates bearish macro structure below key EMAs with micro momentum in a state of decay, while the Volume & Liquidity report signals volume contraction and a bullish target magnet. Crucially, the Technical bias is bearish while the Volume bias is bullish, violating the core requirement for directional alignment between subagents. Under the Defensive Capital Preservation mandate, this contradiction mandates an immediate stand-down.",
+          "with_liq_summary": "The technical and volume subagents exhibit direct conflict, as the technical analyst notes bearish macro structure and momentum decay while the volume report asserts a bullish value area breakout profile. Simultaneously, the liquidation heatmap highlights severe downside crowding with heavy long liquidations at 61155.25 and a high long/short ratio signaling imminent squeeze risks. Under the defensive mandate prioritizing capital preservation, this structural and directional divergence mandates an immediate stand-down."
+        },
+        "greedy": {
+          "no_liq_verdict": "SIT ON HANDS",
+          "with_liq_verdict": "GO LONG",
+          "flipped": true,
+          "no_liq_action": "SIT_ON_HANDS",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "SIT_ON_HANDS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": 0.0,
+          "with_liq_r": -1.113,
+          "delta_r": -1.113,
+          "verdict_effect": "HURT",
+          "no_liq_summary": "The market structure exhibits a persistent bearish hierarchy on the 4H timeframe, with price currently testing critical support levels after breaking below the 4H value area. While volume is currently contracting, the technical alignment remains aggressively bearish, confirming institutional rejection at higher price levels. Despite the existence of opportunistic long targets, current price action remains trapped beneath major EMA resistance, indicating that the prevailing trend discovery phase outweighs the speculative upside potential.",
+          "with_liq_summary": "The macroeconomic structure remains decisively bearish with price trading below major 4H EMAs, while volume contracts as price breaches 4H value. However, the liquidation heatmap highlights an immediate downside long liquidation cluster at 61155.25 acting as a primary magnet, paired with crowded longs and positive funding. Under the Greedy asymmetric mandate, this near-term downside sweep toward structural support presents a high-R/R long reloading opportunity targeting the 4H swing high at 64572.8."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-010",
+      "timestamp_utc": "2026-11-27T20:00:00Z",
+      "t_ms": 1795809600000,
+      "regime": "high_vol_spike",
+      "price": 59886.0,
+      "atr_15m_pct": 0.465,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] Price trades at 59886.0 with a high long/short ratio of 2.028 and a slight positive funding rate of 0.000012. The 15m liquidation map reveals a modest asymmetry ratio of 1.156 favoring the UPSIDE_POOL, with nearest short liquidations at 60599.84 (+1.192%) and nearest long liquidations at 59346.48 (-0.901%). On the 4h macro timeframe, the asymmetry ratio widens to 1.725 with dense short liquidity clusters further above at 62520.50 (+4.399%) and substantive long pools below at 58479.27 (-2.349%). CROWDED_LONGS face immediate cascade risk given heavy leverage clustering just beneath current price. | ABOVE: 60599.84 (1.192%) | BELOW: 59346.48 (-0.901%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "SIT ON HANDS",
+          "flipped": true,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "SIT_ON_HANDS",
+          "no_liq_result": "TIME_EXIT",
+          "with_liq_result": "SIT_ON_HANDS",
+          "no_liq_r": 0.624,
+          "with_liq_r": 0.0,
+          "delta_r": -0.624,
+          "verdict_effect": "HURT",
+          "no_liq_summary": "Both macro and micro technical timeframes confirm a unified bearish alignment, with price trading below major EMAs and exhibiting decaying momentum as it approaches key support. Volume and liquidity analysis validate this downward pressure, showing structural rejection below the Value Area Low and active rotation toward a clean liquidity void at the 57840 target. With the liquidation heatmap observer disabled and technicals strongly aligned with bearish volume expansion, the execution path remains clean and unobstructed toward the downside target.",
+          "with_liq_summary": "The technical and volume subagents exhibit clear bearish alignment, with price breaking below the value area low and showing structural expansion toward downside liquidity targets. However, the liquidation heatmap flags crowded long positioning and an immediate 15m downside cluster at 59346.48, which directly opposes the volume magnet target at 57840.57 and violates defensive capital preservation protocols. Under defensive mandates requiring unhindered execution paths without conflicting squeeze risks or volume contraction at tests, the system must stand down."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "TIME_EXIT",
+          "with_liq_result": "TIME_EXIT",
+          "no_liq_r": 0.624,
+          "with_liq_r": 0.624,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro and micro timeframes exhibit complete bearish alignment with price trading below major EMA thresholds and successfully breaking below the value area low. Volume contraction on the 15m timeframe indicates a rotation toward a calculated liquidity void with a high-probability target near 57840.57. With robust net R:R metrics clearing structural validation targets on the short side, the setup presents a clear continuation edge.",
+          "with_liq_summary": "Macro and micro timeframes show clear bearish alignment with price operating beneath major EMAs and breaking below the 4H value area low. Volume contraction on the 15m points toward rotation into a liquidity void, targeting the lower volume nodes and swing lows. Despite an upside pool imbalance on the heatmap, crowded longs face immediate cascade risk and strong downward momentum favors a continuation short setup."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-011",
+      "timestamp_utc": "2026-12-01T12:00:00Z",
+      "t_ms": 1796126400000,
+      "regime": "uptrend",
+      "price": 61198.4,
+      "atr_15m_pct": 0.333,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BULLISH] Price at 61198.4 is pinned with a positive asymmetry ratio of 1.831 on the 15m timeframe and 1.403 on the 4h timeframe, heavily favoring the upside short pools. Nearest 15m short liquidation clusters begin tightly at 61510.15 with a density of 0.119, while long clusters below are further down starting at 60634.65. High long-short ratio of 2.047 combined with positive funding of 0.000095 signals an overcrowded long positioning susceptible to a short squeeze into the 61546.08 cluster. | ABOVE: 61510.15 (0.509%) | BELOW: 60634.65 (-0.921%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "SIT ON HANDS",
+          "with_liq_verdict": "SIT ON HANDS",
+          "flipped": false,
+          "no_liq_action": "SIT_ON_HANDS",
+          "with_liq_action": "SIT_ON_HANDS",
+          "no_liq_result": "SIT_ON_HANDS",
+          "with_liq_result": "SIT_ON_HANDS",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The portfolio orchestrator identifies a multi-timeframe structural conflict characterized by a bearish macro hierarchy capped below key resistance and a short-term elevated micro structure. Volume and liquidity analysis reveals aggressive institutional rejection at the 4H value area low with strong expansion metrics driving price toward lower magnets. Despite the bearish technical bias and supportive volume expansion, the strict capital preservation mandate requires absolute alignment across timeframes, meaning the macro/micro conflict commands a stand-down. Therefore, execution is withheld in favor of strict risk mitigation.",
+          "with_liq_summary": "The execution engine detects a fundamental structural conflict between the macro bearish timeframe and the micro bullish recovery, accompanied by a direct directional contradiction between the bearish volume breakout and the bullish liquidation heatmap showing crowded longs and upside squeeze risk. Under the strict Defensive Capital Preservation mandate, any structural or subagent disagreement mandates an immediate stand-down. Therefore, despite viable short targets, the conflicting biases and squeeze threats preclude clean execution."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO SHORT",
+          "with_liq_verdict": "GO SHORT",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "WIN",
+          "with_liq_result": "WIN",
+          "no_liq_r": 2.216,
+          "with_liq_r": 2.216,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "Macro structural bearish bias is clearly established by the 4H EMA downtrend hierarchy, keeping price capped below key resistance at 61,479. Institutional volume flow confirms aggressive rejection with massive volume expansion breaking below the 4H value area low. With operator-validated short targets offering favorable net risk-to-reward ratios down to the 15m POC and VAL levels, market conditions favor a downside continuation setup.",
+          "with_liq_summary": "The macro structure remains firmly bearish with price capped below 4H resistance and rejecting the 4H value area low on expanding volume, signaling continuation of the broader downtrend. Although local liquidation maps highlight an upside short pool cluster that initially suggests squeeze risk, the dominant high-volume breakdown beneath value paired with overcrowded long positioning creates a high-probability continuation setup toward lower downside targets. The confluence of macro structural resistance, volume expansion on the rejection, and clear downside magnet targets offers an asymmetric short execution path."
+        }
+      }
+    },
+    {
+      "scenario_id": "SYN-012",
+      "timestamp_utc": "2026-12-02T00:00:00Z",
+      "t_ms": 1796169600000,
+      "regime": "downtrend",
+      "price": 59668.0,
+      "atr_15m_pct": 0.376,
+      "liquidation_source": "REAL_BINANCE_FAPI",
+      "liq_summary": "[BEARISH] Current price at 59668.0 is positioned close to fragile 15m downside liquidation pools with long-short ratio elevated at 2.31, exposing crowded longs to immediate sweep risk beneath 59401.31. On the macro 4h timeframe, denser pools are located overhead above 61850.66, but near-term asymmetry heavily favors a downside test of clustered long liquidations. | ABOVE: 61515.74 (3.097%) | BELOW: 59401.31 (-0.447%) | IMBALANCE: UPSIDE_POOL",
+      "strategies": {
+        "defensive": {
+          "no_liq_verdict": "SIT ON HANDS",
+          "with_liq_verdict": "SIT ON HANDS",
+          "flipped": false,
+          "no_liq_action": "SIT_ON_HANDS",
+          "with_liq_action": "SIT_ON_HANDS",
+          "no_liq_result": "SIT_ON_HANDS",
+          "with_liq_result": "SIT_ON_HANDS",
+          "no_liq_r": 0.0,
+          "with_liq_r": 0.0,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The Technical Analyst confirms a strict bearish macro and micro structural alignment with price trading below all EMA hierarchy levels and RSI converging toward oversold conditions. Conversely, the Volume & Liquidity Analyst highlights institutional rejection below the Value Area Low with volume contraction, yet explicitly states a bullish magnet target at 60861.1. Due to the clear direct contradiction between the Technical Analyst's bearish bias and the Volume & Liquidity Analyst's bullish bias, the defensive mandate strictly requires a stand-down posture.",
+          "with_liq_summary": "The Technical Analyst registers a unified bearish stance with macro and micro timeframes aligned below EMA structures, whereas the Volume & Liquidity Analyst strangely claims a bullish value area breakdown bias despite volume contraction. Concurrently, the Liquidation Heatmap Observer warns of extreme long crowding and immediate downside sweep risks near fragile 59401 support pools. Because of the direct contradiction between the Technical/Liquidation bearish alignment and the Volume Agent's divergent bullish bias, the defensive mandate strictly dictates a stand-down."
+        },
+        "greedy": {
+          "no_liq_verdict": "GO LONG",
+          "with_liq_verdict": "GO LONG",
+          "flipped": false,
+          "no_liq_action": "OPENED",
+          "with_liq_action": "OPENED",
+          "no_liq_result": "LOSS",
+          "with_liq_result": "LOSS",
+          "no_liq_r": -1.167,
+          "with_liq_r": -1.167,
+          "delta_r": 0.0,
+          "verdict_effect": "UNCHANGED",
+          "no_liq_summary": "The asset is currently testing primary structural support while exhibiting oversold momentum convergence with an RSI delta of -12.04 on the 15m timeframe. Although macro and micro trends remain bearish with price breaking below the 4H value area low, volume contraction and an actionable mean-reversion setup toward the 60861.1 target provide a favorable asymmetric opportunity. Given the strong net R:R profiles meeting validation criteria, the setup favors an aggressive long execution aiming for a relief rotation back toward value.",
+          "with_liq_summary": "Macro and micro technical alignment remains heavily bearish with price testing structural support below Value Area Low, but volume contraction and oversold RSI convergence signal impending exhaustion. Liquidation metrics highlight crowded long positioning with an imminent downside flush risk toward 59401.31, which acts as a powerful spring before mean-reverting toward high-timeframe liquidity targets. Given the clear upside magnet targets offering net R:R exceeding 2.0, the asymmetric setup favors a long entry following the shakeout of weak longs."
+        }
+      }
+    }
+  ]
+}
