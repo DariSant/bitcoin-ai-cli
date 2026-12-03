@@ -1,4 +1,11 @@
-"""Technical indicators. Pure: no network, no disk, no printing."""
+"""Technical indicators, ATR-binned Volume Profile, seasonal RVOL, and Activity Gate.
+
+Pure: no network, no disk, no printing.
+"""
+
+from dataclasses import dataclass
+from datetime import timedelta
+import statistics
 
 import pandas as pd
 import pandas_ta as ta
@@ -6,79 +13,139 @@ import pandas_ta as ta
 from btc_cli import config
 
 
-def calculate_indicators(df: pd.DataFrame, timeframe: str) -> dict:
-    """
-    Calculate technical indicators (EMAs, RSIs, and RSI Delta) using pandas-ta,
-    and return the latest row's values.
-    """
-    # These lengths are part of the output field names (ema_34, rsi_13, vma_20, atr_14), so they are not settings.
-    # Calculate EMAs
-    df['EMA_34'] = ta.ema(df['close'], length=34)
-    df['EMA_89'] = ta.ema(df['close'], length=89)
-    df['EMA_144'] = ta.ema(df['close'], length=144)
+@dataclass(frozen=True)
+class GateResult:
+    """Outcome of the pre-AI market Activity Gate check."""
 
-    # Calculate RSIs
-    df['RSI_13'] = ta.rsi(df['close'], length=13)
-    df['RSI_47'] = ta.rsi(df['close'], length=47)
+    passed: bool
+    reasons: tuple[str, ...]
+    rvol: float | None
+    atr15_pct: float
+    atr4h_pct: float
 
-    # Calculate RSI Delta
-    df['RSI_Delta'] = df['RSI_13'] - df['RSI_47']
 
-    # Calculate Volume Moving Average (VMA)
-    df['VMA_20'] = ta.sma(df['volume'], length=20)
+def compute_volume_profile(
+    df: pd.DataFrame,
+    atr_14: float,
+    value_area_share: float | None = None,
+    bin_atr_mult: float | None = None,
+) -> tuple[float, float, float]:
+    """Compute (poc_price, val, vah) using ATR-scaled bins, range distribution, and contiguous VA expansion."""
+    if df.empty:
+        raise ValueError("Cannot compute volume profile on empty DataFrame.")
 
-    # Calculate ATR (Volatility)
-    df['ATR_14'] = ta.atr(df['high'], df['low'], df['close'], length=14)
+    low_min = float(df["low"].min())
+    high_max = float(df["high"].max())
+    if high_max <= low_min:
+        return low_min, low_min, high_max
 
-    # Calculate Structural Levels (Swing High / Swing Low)
-    df['swing_high'] = df['high'].rolling(config.SWING_LOOKBACK).max()
-    df['swing_low'] = df['low'].rolling(config.SWING_LOOKBACK).min()
+    mult = config.VP_ATR_BIN_MULT if bin_atr_mult is None else float(bin_atr_mult)
+    share = config.VALUE_AREA_SHARE if value_area_share is None else float(value_area_share)
 
-    # Calculate Volume Profile Point of Control (POC) and Value Area
-    # Create equal price bins based on the close column
-    bins = pd.cut(df['close'], bins=config.VOLUME_PROFILE_BINS)
-    # Group by bins and sum the volume for each bin
-    volume_by_bin = df.groupby(bins, observed=False)['volume'].sum()
-    # Find the bin with the maximum volume
-    max_volume_bin = volume_by_bin.idxmax()
-    # Extract the midpoint price of that highest-volume bin
-    poc_price = float(max_volume_bin.mid)
+    raw_step = float(atr_14) * mult if atr_14 and atr_14 > 0 else 0.0
+    if raw_step > 0:
+        n_bins = int(round((high_max - low_min) / raw_step))
+        n_bins = max(10, min(400, n_bins))
+    else:
+        n_bins = max(10, int(config.VOLUME_PROFILE_BINS))
 
-    # Calculate Value Area (VAH / VAL) - 70% True Distribution
-    total_volume = volume_by_bin.sum()
-    target_volume = total_volume * config.VALUE_AREA_SHARE
+    span = high_max - low_min
+    width = span / n_bins
+    edges = [low_min + i * width for i in range(n_bins + 1)]
+    edges[-1] = high_max
+    bin_vols = [0.0] * n_bins
 
-    # Sort bins by volume descending
-    sorted_bins = volume_by_bin.sort_values(ascending=False)
+    lows = df["low"].astype(float).tolist()
+    highs = df["high"].astype(float).tolist()
+    vols = df["volume"].astype(float).tolist()
 
-    accumulated_volume = 0
-    selected_bins = []
+    for lo_p, hi_p, vol in zip(lows, highs, vols):
+        if vol <= 0:
+            continue
+        if hi_p <= lo_p:
+            idx = min(n_bins - 1, max(0, int((lo_p - low_min) / width)))
+            bin_vols[idx] += vol
+            continue
 
-    # Accumulate volume until we reach >= 70%
-    for bin_interval, vol in sorted_bins.items():
-        accumulated_volume += vol
-        selected_bins.append(bin_interval)
-        if accumulated_volume >= target_volume:
+        start_idx = min(n_bins - 1, max(0, int((lo_p - low_min) / width)))
+        end_idx = min(n_bins - 1, max(0, int((hi_p - low_min) / width)))
+        candle_span = hi_p - lo_p
+        for idx in range(start_idx, end_idx + 1):
+            overlap = min(hi_p, edges[idx + 1]) - max(lo_p, edges[idx])
+            if overlap > 0:
+                bin_vols[idx] += vol * (overlap / candle_span)
+
+    total_volume = sum(bin_vols)
+    if total_volume <= 0:
+        mid = 0.5 * (low_min + high_max)
+        return mid, low_min, high_max
+
+    poc_idx = max(range(n_bins), key=lambda i: bin_vols[i])
+    poc_price = 0.5 * (edges[poc_idx] + edges[poc_idx + 1])
+
+    # Grow Value Area contiguously outward from POC until accumulated volume >= target share.
+    target_volume = total_volume * share
+    lo_idx = poc_idx
+    hi_idx = poc_idx
+    acc = bin_vols[poc_idx]
+
+    while acc < target_volume and (lo_idx > 0 or hi_idx < n_bins - 1):
+        left_vol = bin_vols[lo_idx - 1] if lo_idx > 0 else -1.0
+        right_vol = bin_vols[hi_idx + 1] if hi_idx < n_bins - 1 else -1.0
+        if left_vol >= right_vol and lo_idx > 0:
+            lo_idx -= 1
+            acc += left_vol
+        elif hi_idx < n_bins - 1:
+            hi_idx += 1
+            acc += right_vol
+        else:
             break
 
-    # Calculate VAL and VAH based on selected bins
-    val = float(min(b.left for b in selected_bins))
-    vah = float(max(b.right for b in selected_bins))
+    val = float(edges[lo_idx])
+    vah = float(edges[hi_idx + 1])
+    return poc_price, val, vah
 
-    # Check for NaNs on required indicators in the last row
-    last_row = df.iloc[-1]
 
-    if pd.isna(last_row['EMA_144']) or pd.isna(last_row['RSI_13']) or pd.isna(last_row['RSI_47']) or pd.isna(last_row['VMA_20']) or pd.isna(last_row['ATR_14']) or pd.isna(last_row['swing_high']) or pd.isna(last_row['swing_low']):
-        raise ValueError(f"Insufficient candle data fetched to calculate required technical and volume metrics for {timeframe} timeframe.")
+def calculate_indicators(df: pd.DataFrame, timeframe: str) -> dict:
+    """Calculate technical indicators, ATR-binned Volume Profile, and return raw float values."""
+    work = df.copy()
+    work['EMA_34'] = ta.ema(work['close'], length=34)
+    work['EMA_89'] = ta.ema(work['close'], length=89)
+    work['EMA_144'] = ta.ema(work['close'], length=144)
+
+    work['RSI_13'] = ta.rsi(work['close'], length=13)
+    work['RSI_47'] = ta.rsi(work['close'], length=47)
+    work['RSI_Delta'] = work['RSI_13'] - work['RSI_47']
+
+    work['VMA_20'] = ta.sma(work['volume'], length=20)
+    work['ATR_14'] = ta.atr(work['high'], work['low'], work['close'], length=14)
+
+    work['swing_high'] = work['high'].rolling(config.SWING_LOOKBACK).max()
+    work['swing_low'] = work['low'].rolling(config.SWING_LOOKBACK).min()
+
+    last_row = work.iloc[-1]
+    if (
+        pd.isna(last_row['EMA_144'])
+        or pd.isna(last_row['RSI_13'])
+        or pd.isna(last_row['RSI_47'])
+        or pd.isna(last_row['VMA_20'])
+        or pd.isna(last_row['ATR_14'])
+        or pd.isna(last_row['swing_high'])
+        or pd.isna(last_row['swing_low'])
+    ):
+        raise ValueError(
+            f"Insufficient candle data fetched to calculate required technical and volume metrics for {timeframe} timeframe."
+        )
 
     current_price = float(last_row['close'])
     ema_144 = float(last_row['EMA_144'])
+    atr_14 = float(last_row['ATR_14'])
 
-    # Calculate Distance Percentages
-    distance_to_144_ema_percent = ((current_price - ema_144) / ema_144) * 100
-    distance_to_poc_percent = ((current_price - poc_price) / poc_price) * 100
+    poc_price, val, vah = compute_volume_profile(work, atr_14)
 
-    # Logic for Value Area Status
+    distance_to_144_ema_percent = ((current_price - ema_144) / ema_144) * 100.0
+    distance_to_poc_percent = ((current_price - poc_price) / poc_price) * 100.0 if poc_price else 0.0
+
     if current_price > vah:
         price_to_va_status = "BREAKING_ABOVE_VAH"
     elif current_price < val:
@@ -86,24 +153,89 @@ def calculate_indicators(df: pd.DataFrame, timeframe: str) -> dict:
     else:
         price_to_va_status = "INSIDE_VALUE"
 
-    # Return rounded values for the latest row
     return {
-        'price': round(current_price, 2),
-        'calculated_resistance': round(float(last_row['swing_high']), 2),
-        'calculated_support': round(float(last_row['swing_low']), 2),
-        'volume': round(float(last_row['volume']), 2),
-        'vma_20': round(float(last_row['VMA_20']), 2),
-        'poc_price': round(poc_price, 2),
-        'ema_34': round(float(last_row['EMA_34']), 2),
-        'ema_89': round(float(last_row['EMA_89']), 2),
-        'ema_144': round(ema_144, 2),
-        'rsi_13': round(float(last_row['RSI_13']), 2),
-        'rsi_47': round(float(last_row['RSI_47']), 2),
-        'rsi_delta': round(float(last_row['RSI_Delta']), 2),
-        'atr_14': round(float(last_row['ATR_14']), 2),
-        'vah': round(vah, 2),
-        'val': round(val, 2),
-        'dist_144_percent': round(distance_to_144_ema_percent, 2),
-        'dist_poc_percent': round(distance_to_poc_percent, 2),
+        'price': current_price,
+        'calculated_resistance': float(last_row['swing_high']),
+        'calculated_support': float(last_row['swing_low']),
+        'volume': float(last_row['volume']),
+        'vma_20': float(last_row['VMA_20']),
+        'poc_price': float(poc_price),
+        'ema_34': float(last_row['EMA_34']),
+        'ema_89': float(last_row['EMA_89']),
+        'ema_144': ema_144,
+        'rsi_13': float(last_row['RSI_13']),
+        'rsi_47': float(last_row['RSI_47']),
+        'rsi_delta': float(last_row['RSI_Delta']),
+        'atr_14': atr_14,
+        'vah': float(vah),
+        'val': float(val),
+        'dist_144_percent': float(distance_to_144_ema_percent),
+        'dist_poc_percent': float(distance_to_poc_percent),
         'va_status': price_to_va_status,
     }
+
+
+def compute_rvol(df_15m: pd.DataFrame, lookback_days: int | None = None) -> float | None:
+    """Seasonal 1h RVOL: last 4 closed 15m bars vs median same UTC clock-hour over previous N days.
+
+    Returns None when fewer than 3 complete historical same-hour samples exist.
+    """
+    if df_15m.empty or len(df_15m) < 8 or "timestamp" not in df_15m.columns or "volume" not in df_15m.columns:
+        return None
+
+    days = config.ACTIVITY_GATE_RVOL_LOOKBACK_DAYS if lookback_days is None else int(lookback_days)
+    recent = df_15m.iloc[-4:]
+    current_vol = float(recent["volume"].astype(float).sum())
+    if current_vol < 0:
+        return None
+
+    ts_utc = pd.to_datetime(df_15m["timestamp"].astype("int64"), unit="ms", utc=True)
+    target_ts = ts_utc.iloc[-4]
+    target_hour = int(target_ts.hour)
+    min_ts = target_ts - timedelta(days=days)
+
+    hist = df_15m.iloc[:-4]
+    hist_ts = ts_utc.iloc[:-4]
+    mask = (hist_ts.dt.hour == target_hour) & (hist_ts >= min_ts)
+    if not bool(mask.any()):
+        return None
+
+    selected = hist.loc[mask, ["volume"]].copy()
+    selected["utc_date"] = hist_ts.loc[mask].dt.date
+    grouped = selected.groupby("utc_date")["volume"].agg(["sum", "count"])
+    complete_vols = [float(row["sum"]) for _, row in grouped.iterrows() if int(row["count"]) == 4]
+
+    if len(complete_vols) < 3:
+        return None
+
+    median_vol = statistics.median(complete_vols)
+    if median_vol <= 0:
+        return None
+    return float(current_vol / median_vol)
+
+
+def evaluate_activity_gate(data_4h: dict, data_15m: dict, rvol: float | None = None) -> GateResult:
+    """Check whether market volume and volatility meet minimum thresholds before invoking Gemini."""
+    price_15m = float(data_15m["price"])
+    price_4h = float(data_4h["price"])
+    atr15_pct = (float(data_15m["atr_14"]) / price_15m) * 100.0 if price_15m > 0 else 0.0
+    atr4h_pct = (float(data_4h["atr_14"]) / price_4h) * 100.0 if price_4h > 0 else 0.0
+
+    if not config.ACTIVITY_GATE_ENABLED:
+        return GateResult(passed=True, reasons=(), rvol=rvol, atr15_pct=atr15_pct, atr4h_pct=atr4h_pct)
+
+    reasons: list[str] = []
+    if rvol is not None and rvol < config.ACTIVITY_GATE_RVOL_MIN:
+        reasons.append("LOW_VOLUME")
+    if atr15_pct < config.ACTIVITY_GATE_ATR15_MIN_PCT:
+        reasons.append("LOW_VOLATILITY_15M")
+    if atr4h_pct < config.ACTIVITY_GATE_ATR4H_MIN_PCT:
+        reasons.append("LOW_VOLATILITY_4H")
+
+    return GateResult(
+        passed=not reasons,
+        reasons=tuple(reasons),
+        rvol=rvol,
+        atr15_pct=atr15_pct,
+        atr4h_pct=atr4h_pct,
+    )

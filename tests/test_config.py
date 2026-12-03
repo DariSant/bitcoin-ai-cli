@@ -15,21 +15,35 @@ from btc_cli import config
 # The frozen values (AGENTS.md §2.4) for strategy_version "0.2". 0.1 = the values hardcoded before
 # config.toml; 0.2 changed only the fallback model (gemini-2.5-flash -> gemini-3.1-flash-lite, owner 2026-11-23).
 FROZEN = dict(
-    exchange_id="binance",
-    market_type="spot",
-    analysis_candles=200,
+    exchange_id="binanceusdm",
+    market_type="future",
+    analysis_candles=1000,
     resolution_candles=100,
+    fee_rate=0.0005,
+    slippage_bps=2.0,
     primary_model="gemini-3.5-flash-lite",
     fallback_model="gemini-3.1-flash-lite",
     swing_lookback=20,
     volume_profile_bins=10,
+    vp_atr_bin_mult=0.25,
     value_area_share=0.70,
     risk_usd=100.0,
     threat_buffer_atr=0.5,
     min_stop_atr=1.0,
+    min_stop_4h_atr=0.5,
+    max_leverage=3.0,
+    min_rr_net=1.5,
+    max_target_4h_atr=3.0,
+    max_cost_r=0.30,
+    max_hold_hours=24,
     analysis_max_age_seconds=600,
     account_balance_usdt=10000.0,
     risk_per_trade_percent=1.0,
+    activity_gate_enabled=True,
+    activity_gate_rvol_min=0.5,
+    activity_gate_rvol_lookback_days=20,
+    activity_gate_atr15_min_pct=0.15,
+    activity_gate_atr4h_min_pct=0.60,
 )
 # Settings that change where files go or how calls are retried, not which trades are taken.
 NOT_FROZEN = {
@@ -37,6 +51,7 @@ NOT_FROZEN = {
     "exchange_timeout_seconds", "exchange_max_attempts",
     "gemini_timeout_seconds", "gemini_max_attempts", "gemini_max_retry_wait_seconds",
     "primary_daily_limit", "fallback_daily_limit", "limits_checked_on", "limits_recheck_days",
+    "activity_gate_checked_on", "activity_gate_recheck_days",
     "gemini_tiers", "peak_timezone", "core_peak_start_hour", "core_peak_end_hour",
     "peak_start_hour", "peak_end_hour", "cadence_minutes", "quota_reset_timezone",
     "gemini_model_limits",
@@ -54,7 +69,7 @@ def test_config_toml_holds_the_frozen_strategy_values():
     If this fails because a value in config.toml was changed on purpose, that change needs the
     owner's approval, a STRATEGY_VERSION bump and a CHANGELOG entry. Then update this test.
     """
-    assert config.STRATEGY_VERSION == "0.2"
+    assert config.STRATEGY_VERSION == "0.3"
     settings = dataclasses.asdict(config.load_settings())
     assert {k: v for k, v in settings.items() if k not in NOT_FROZEN} == FROZEN
 
@@ -67,10 +82,14 @@ def test_every_setting_is_classified_as_frozen_or_not():
 
 
 def test_module_constants_mirror_the_settings():
-    assert (config.EXCHANGE_ID, config.MARKET_TYPE) == ("binance", "spot")
+    assert (config.EXCHANGE_ID, config.MARKET_TYPE) == ("binanceusdm", "future")
+    assert (config.FEE_RATE, config.SLIPPAGE_BPS) == (0.0005, 2.0)
     assert (config.PRIMARY_MODEL, config.FALLBACK_MODEL) == (FROZEN["primary_model"], FROZEN["fallback_model"])
     assert config.RISK_USD == 100.0 and type(config.RISK_USD) is float
+    assert config.MAX_LEVERAGE == 3.0 and config.MIN_RR_NET == 1.5
     assert config.VALUE_AREA_SHARE == 0.70
+    assert config.VP_ATR_BIN_MULT == 0.25
+    assert config.ACTIVITY_GATE_ENABLED is True
     assert config.ANALYSIS_MAX_AGE_SECONDS == 600
 
 
@@ -94,6 +113,16 @@ def test_an_int_is_accepted_where_a_float_is_expected():
         ("market", "exchange_id", "  ", "must not be empty"),
         ("indicators", "value_area_share", 1.5, "at most 1"),
         ("indicators", "volume_profile_bins", 0, "greater than 0"),
+        ("indicators", "vp_atr_bin_mult", 0, "greater than 0"),
+        ("costs", "fee_rate", -0.001, "at least 0"),
+        ("costs", "slippage_bps", 600.0, "at most 500"),
+        ("operator", "max_leverage", 0, "greater than 0"),
+        ("operator", "min_rr_net", 0, "greater than 0"),
+        ("operator", "max_cost_r", 1.5, "at most 1.0"),
+        ("operator", "max_hold_hours", 200, "at most 168"),
+        ("activity_gate", "enabled", "yes", "true or false"),
+        ("activity_gate", "rvol_lookback_days", 0, "at least 1"),
+        ("activity_gate", "thresholds_checked_on", "2026-12-03", "must be a date without quotes"),
         ("gemini_requests", "max_attempts", 4, "at most 3"),
         ("exchange_requests", "max_attempts", 0, "at least 1"),
         ("exchange_requests", "timeout_seconds", 0, "greater than 0"),

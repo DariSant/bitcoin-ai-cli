@@ -43,3 +43,15 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Add futures & closed-candle helpers to `btc_cli/data.py` + `tests/test_data.py`.
 - [x] Add non-text model filter, runtime skill loader, `LiquidationSchema`, and 3-subagent Orchestrator prompt builder to `btc_cli/agents.py` + tests in `tests/test_agents.py` & `tests/test_check_setup.py`.
 - [x] Run Phase 2 verification gates (`uv run pytest`, `TZ=EST5`, `mock_long.json`, `mock_short.json`, `git status`).
+
+## Phase 5A — Trading Correctness, Costs, Sizing, Activity Gate & 1m+Tick Resolution
+
+- [x] Update `config.toml` / `btc_cli/config.py` (`binanceusdm`, `[costs]`, leverage/net-R:R/reach/cost-R limits, `[activity_gate]`, `STRATEGY_VERSION = "0.3"`) + `tests/test_config.py`.
+- [x] Upgrade `btc_cli/indicators.py` (ATR-scaled Volume Profile spread across candle range & contiguous VA expansion, full raw float precision, seasonal `compute_rvol`, `evaluate_activity_gate`) + `tests/test_indicators.py`.
+- [x] Upgrade `btc_cli/trade_operator.py` (`current_equity`, 1% equity sizing + 3x leverage cap, 4H ATR stop floor, fees/slippage net R:R, target reach & cost-in-R rejections, `candidate_targets`) + `tests/test_trade_operator.py`.
+- [x] Add paginated 1m candles, tick fetcher, and funding history in `btc_cli/data.py` + `resolve_trade` (`UNRESOLVED` / `UNRESOLVED_DATA_GAP`, `TIME_EXIT`, MAE/MFE, net PnL & R-multiple) in `btc_cli/ledger.py`.
+- [x] Wire Activity Gate, equity sizing, 1m+tick resolution, stale-gate `check-setup` warning, and UTC rotating `logs/app.log` into `pipeline.py` / `logging_setup.py` / `console.py` and run full Section 8 gates.
+
+## Phase 5B — Synthetic Data Harness & Mechanical Backtester *(Next)*
+
+- [ ] Implement `synthetic_data/` scenario fixtures (`scenarios/`), block bootstrap + regime generator, and walk-forward rule backtester (`research/backtest_rules.py`).

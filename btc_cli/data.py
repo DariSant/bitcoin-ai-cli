@@ -263,3 +263,103 @@ def fetch_liquidation_inputs(
         "taker": df_taker,
         "funding_rate": funding_rate,
     }
+
+
+def fetch_1m_candles_since(
+    symbol: str,
+    since_ms: int,
+    now_ms: int | None = None,
+    exchange_id: str | None = None,
+) -> list[list]:
+    """Paginate closed 1m futures candles from `since_ms` up to `now_ms` (deduplicated & sorted)."""
+    ex = create_futures_exchange(exchange_id or config.EXCHANGE_ID)
+    cutoff_ms = int(datetime.now(timezone.utc).timestamp() * 1000) if now_ms is None else int(now_ms)
+    cursor = int(since_ms)
+    by_ts: dict[int, list] = {}
+    max_pages = 30
+
+    for _ in range(max_pages):
+        if cursor > cutoff_ms - 60_000:
+            break
+        batch = with_retries(
+            lambda c=cursor: ex.fetch_ohlcv(symbol, timeframe="1m", since=c, limit=1000),
+            f"{symbol} 1m candles",
+        )
+        if not batch:
+            break
+        for row in batch:
+            ts_ms = int(row[0])
+            if ts_ms >= since_ms and ts_ms + 60_000 <= cutoff_ms:
+                by_ts[ts_ms] = list(row)
+        last_ts = int(batch[-1][0])
+        if len(batch) < 1000 or last_ts + 60_000 <= cursor:
+            break
+        cursor = last_ts + 60_000
+
+    return [by_ts[ts] for ts in sorted(by_ts)]
+
+
+def fetch_minute_ticks(
+    symbol: str,
+    minute_open_ms: int,
+    exchange_id: str | None = None,
+) -> list[dict[str, Any]] | None:
+    """Fetch individual trades for `[minute_open_ms, minute_open_ms + 60_000)`, or None if unavailable."""
+    ex = create_futures_exchange(exchange_id or config.EXCHANGE_ID)
+    end_ms = int(minute_open_ms) + 60_000
+    cursor = int(minute_open_ms)
+    collected: list[dict[str, Any]] = []
+    seen_keys: set[tuple[int, str, float]] = set()
+    max_pages = 10
+
+    try:
+        for _ in range(max_pages):
+            batch = with_retries(
+                lambda c=cursor: ex.fetch_trades(symbol, since=c, limit=1000, params={"endTime": end_ms - 1}),
+                f"{symbol} ticks @ {minute_open_ms}",
+            )
+            if not batch:
+                break
+            for t in batch:
+                t_ms = int(t["timestamp"])
+                if minute_open_ms <= t_ms < end_ms:
+                    key = (t_ms, str(t.get("id", "")), float(t["price"]))
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        collected.append({"timestamp": t_ms, "price": float(t["price"]), "id": t.get("id")})
+            last_ts = int(batch[-1]["timestamp"])
+            if len(batch) < 1000 or last_ts >= end_ms - 1 or last_ts < cursor:
+                break
+            cursor = last_ts + 1
+    except (MarketDataError, AttributeError) as e:
+        logging.warning(f"Could not fetch tick data for {symbol} @ {minute_open_ms}: {e}")
+        return None
+
+    collected.sort(key=lambda t: (t["timestamp"], str(t.get("id") or "")))
+    return collected
+
+
+def fetch_funding_payments(
+    symbol: str,
+    start_ms: int,
+    end_ms: int,
+    exchange_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch funding rate history events strictly after `start_ms` up to `end_ms`."""
+    ex = create_futures_exchange(exchange_id or config.EXCHANGE_ID)
+    try:
+        rows = with_retries(
+            lambda: ex.fetch_funding_rate_history(symbol, since=int(start_ms), limit=100),
+            f"{symbol} funding history",
+        )
+    except (MarketDataError, AttributeError) as e:
+        logging.warning(f"Funding rate history unavailable for {symbol}: {e}")
+        return []
+
+    events: list[dict[str, Any]] = []
+    for row in rows or ():
+        ts_ms = int(row.get("timestamp") or 0)
+        if start_ms < ts_ms <= end_ms:
+            events.append({"timestamp": ts_ms, "fundingRate": float(row.get("fundingRate") or 0.0)})
+    events.sort(key=lambda e: e["timestamp"])
+    return events

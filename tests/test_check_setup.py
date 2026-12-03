@@ -83,6 +83,17 @@ def test_stale_quota_numbers_give_a_warning(run_cli, served, monkeypatch):
     assert "AI Studio" in out.output
 
 
+def test_stale_activity_gate_date_gives_a_warning(run_cli, served, monkeypatch):
+    served(*ALL_TIER_MODELS)
+    monkeypatch.setattr(config, "ACTIVITY_GATE_CHECKED_ON", date(2020, 1, 1))
+
+    out = run_cli("check-setup")
+
+    assert out.exit_code == 0, out.output
+    assert "The Activity Gate thresholds were checked" in out.output
+    assert "[activity_gate]" in out.output
+
+
 def test_missing_upper_tier_model_warns_without_failing_when_wide_fallback_is_up(run_cli, served):
     served(*(m for m in ALL_TIER_MODELS if m != "gemini-4-hydrogen"))
 

@@ -74,10 +74,16 @@ def test_damaged_history_keeps_bytes_and_leaves_open_trade_untouched(run_cli, ge
     ledger_path = storage.ledger_path("defensive", "BTC/USDT:USDT")
     history_path = storage.history_path("defensive", "BTC/USDT:USDT")
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_epoch = clock.epoch - 1800
+    entry_min_ms = (int(entry_epoch * 1000) // 60_000) * 60_000
+    exchange.candles["1m"] = [
+        [entry_min_ms + i * 60_000, 67000.0, 69000.0 if i == 5 else 67200.0, 66950.0, 68800.0 if i == 5 else 67100.0, 10.0]
+        for i in range(10)
+    ]
     storage.write_ledger(ledger_path, {
         "symbol": "BTC/USDT:USDT",
         "status": "OPEN",
-        "entry_timestamp": clock.epoch - 1800,
+        "entry_timestamp": entry_epoch,
         "verdict": "GO LONG",
         "entry_price": 67000.0,
         "stop_loss": 66000.0,
@@ -85,8 +91,6 @@ def test_damaged_history_keeps_bytes_and_leaves_open_trade_untouched(run_cli, ge
         "position_size_usd": 6700.0,
     })
     history_path.write_text("{corrupt-history", encoding="utf-8")
-    closed_ts = int((clock.epoch - 900) * 1000)
-    exchange.candles["15m"] = [*exchange.candles["15m"][:-1], [closed_ts, 67000.0, 69000.0, 66950.0, 68800.0, 100.0]]
 
     out = run_cli("run", "--def")
 

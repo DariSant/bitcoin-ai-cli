@@ -87,10 +87,16 @@ def _make_frozen_datetime(clock: Clock) -> type[real_datetime]:
 # --- Fake exchange ---
 
 class FakeExchange:
-    """Stands in for `ccxt.binance()`: serves saved candles and records every call."""
+    """Stands in for `ccxt.binance()` / `ccxt.binanceusdm()`: serves saved candles and records every call."""
 
     def __init__(self) -> None:
-        self.candles: dict[str, list[list[float]]] = {"4h": load_candles("4h"), "15m": load_candles("15m")}
+        self.candles: dict[str, list[list[float]]] = {
+            "4h": load_candles("4h"),
+            "15m": load_candles("15m"),
+            "1m": [],
+        }
+        self.trades: dict[int, list[dict[str, Any]]] = {}
+        self.funding_history: list[dict[str, Any]] = []
         self.calls: list[dict[str, Any]] = []
         self.instances = 0
         self.options: list[dict[str, Any]] = []
@@ -101,10 +107,40 @@ class FakeExchange:
         self.calls.append({"symbol": symbol, "timeframe": timeframe, "since": since, "limit": limit})
         if self.error is not None:
             raise self.error
-        rows = self.candles[timeframe]
-        if limit:
+        rows = self.candles.get(timeframe, [])
+        if since is not None:
+            rows = [r for r in rows if r[0] >= since]
+            if limit:
+                rows = rows[:limit]
+        elif limit:
             rows = rows[-limit:]
         return [list(row) for row in rows]
+
+    def fetch_trades(self, symbol: str, since: int | None = None, limit: int | None = None, params: dict | None = None) -> list[dict[str, Any]]:
+        self.calls.append({"method": "fetch_trades", "symbol": symbol, "since": since, "limit": limit, "params": params})
+        if self.error is not None:
+            raise self.error
+        end_time = (params or {}).get("endTime")
+        all_trades = [t for batch in self.trades.values() for t in batch]
+        all_trades.sort(key=lambda t: int(t["timestamp"]))
+        if since is not None:
+            all_trades = [t for t in all_trades if int(t["timestamp"]) >= since]
+        if end_time is not None:
+            all_trades = [t for t in all_trades if int(t["timestamp"]) <= int(end_time)]
+        if limit:
+            all_trades = all_trades[:limit]
+        return [dict(t) for t in all_trades]
+
+    def fetch_funding_rate_history(self, symbol: str, since: int | None = None, limit: int | None = None) -> list[dict[str, Any]]:
+        self.calls.append({"method": "fetch_funding_rate_history", "symbol": symbol, "since": since, "limit": limit})
+        if self.error is not None:
+            raise self.error
+        rows = list(self.funding_history)
+        if since is not None:
+            rows = [r for r in rows if int(r["timestamp"]) >= since]
+        if limit:
+            rows = rows[:limit]
+        return [dict(r) for r in rows]
 
     def fetch_ticker(self, symbol: str) -> dict[str, Any]:
         self.calls.append({"method": "fetch_ticker", "symbol": symbol})

@@ -1,8 +1,15 @@
-"""Unit tests for btc_cli.trade_operator (today's math, unchanged by the split)."""
+"""Unit tests for btc_cli.trade_operator (net R:R, costs, 4H floor, equity sizing, 3x leverage cap)."""
 
 import pytest
 
-from btc_cli.trade_operator import OrderCalc, build_operator_report, compute_order, parse_magnet_target
+from btc_cli.trade_operator import (
+    OrderCalc,
+    build_operator_report,
+    candidate_targets,
+    compute_order,
+    current_equity,
+    parse_magnet_target,
+)
 
 
 @pytest.mark.parametrize(
@@ -20,25 +27,38 @@ def test_parse_magnet_target(raw, expected):
     assert parse_magnet_target(raw) == expected
 
 
-def test_long_uses_the_lower_of_structural_and_one_atr_stop():
-    # Structural stop 68500 - 500 = 68000 is below the 1-ATR stop 69000, so it wins.
+def test_long_uses_the_lower_of_structural_and_one_atr_stop_and_deducts_costs():
+    # Structural stop 68500 - 500 = 68000 (< 1-ATR 69000); rt_cost = 0.0014; stop_pct = 2000/70000
     order = compute_order("GO LONG", 70000.0, 1000.0, 68500.0, 74000.0)
 
-    assert order == OrderCalc(True, 68000.0, 74000.0, 2.0, 3500.0)
+    assert order is not None and order.valid is True
+    assert order.stop_loss == 68000.0
+    assert order.take_profit == 74000.0
+    assert order.gross_risk_reward_ratio == pytest.approx(2.0)
+    assert order.cost_in_r == pytest.approx(0.049)
+    assert order.risk_reward_ratio == pytest.approx(1.951)
+    assert order.position_size_usd == pytest.approx(3500.0)
+    assert order.leverage_used == pytest.approx(0.35)
+    assert order.risk_usd == pytest.approx(100.0)
 
 
-def test_long_one_atr_floor_applies_when_structure_is_close():
-    order = compute_order("GO LONG", 70000.0, 1000.0, 69800.0, 74000.0)
+def test_long_4h_atr_floor_overrides_narrow_15m_atr():
+    # 15m ATR = 200 -> 1x = 200; 4h ATR = 2000 -> 0.5x = 1000 -> stop floored at 69000
+    order = compute_order("GO LONG", 70000.0, 200.0, 69900.0, 74000.0, atr_4h=2000.0)
 
+    assert order is not None and order.valid is True
     assert order.stop_loss == 69000.0
-    assert order.risk_reward_ratio == 4.0
-    assert order.position_size_usd == 7000.0  # $100 risk / $1000 distance * price
+    assert order.gross_risk_reward_ratio == pytest.approx(4.0)
 
 
 def test_short_uses_the_higher_of_structural_and_one_atr_stop():
     order = compute_order("GO SHORT", 70000.0, 1000.0, 70200.0, 66000.0)
 
-    assert order == OrderCalc(True, 71000.0, 66000.0, 4.0, 7000.0)
+    assert order is not None and order.valid is True
+    assert order.stop_loss == 71000.0
+    assert order.take_profit == 66000.0
+    assert order.gross_risk_reward_ratio == pytest.approx(4.0)
+    assert order.position_size_usd == pytest.approx(7000.0)
 
 
 @pytest.mark.parametrize(
@@ -48,30 +68,81 @@ def test_short_uses_the_higher_of_structural_and_one_atr_stop():
 def test_target_on_the_wrong_side_is_invalid(verdict, magnet):
     order = compute_order(verdict, 70000.0, 1000.0, 70000.0, magnet)
 
+    assert order is not None
     assert order.valid is False
-    assert order.take_profit == magnet
+    assert order.rejection_reason == "INVALID_DIRECTION"
     assert order.risk_reward_ratio is None
+
+
+def test_rejects_unreachable_target_beyond_max_target_4h_atr():
+    # atr_4h = 1000 -> max target distance = 3000; target 75000 is 5000 away
+    order = compute_order("GO LONG", 70000.0, 1000.0, 68500.0, 75000.0, atr_4h=1000.0)
+    assert order is not None
+    assert order.valid is False
+    assert order.rejection_reason == "TARGET_TOO_FAR"
+
+
+def test_rejects_when_costs_exceed_max_cost_r():
+    # Tight 250-dollar stop on 70000 = 0.357%; rt cost 0.14% -> 0.392R > 0.30R
+    order = compute_order("GO LONG", 70000.0, 250.0, 69900.0, 72000.0)
+    assert order is not None
+    assert order.valid is False
+    assert order.rejection_reason == "COSTS_TOO_HIGH"
+
+
+def test_rejects_when_net_rr_falls_below_min_rr_net():
+    # Stop = 1000 (0.098R cost); Target = 1550 -> gross 1.55 - 0.098 = 1.452 < 1.50
+    order = compute_order("GO LONG", 70000.0, 1000.0, 69800.0, 71550.0)
+    assert order is not None
+    assert order.valid is False
+    assert order.rejection_reason == "RR_TOO_LOW"
+
+
+def test_equity_compounding_and_three_x_leverage_cap():
+    eq = current_equity([{"pnl_net": 2500.0}, {"pnl_usd": -500.0}], starting_balance=10000.0)
+    assert eq == pytest.approx(12000.0)
+
+    # Tiny valid stop_pct = 0.2% would demand 5x leverage for 1% risk -> capped at 3x ($36,000)
+    order = compute_order(
+        "GO LONG",
+        100_000.0,
+        200.0,  # 0.2%
+        99_950.0,
+        100_800.0,
+        equity_usd=eq,
+        fee_rate=0.0001,
+        slippage_bps=0.5,  # rt cost = 0.03% -> 0.15R <= 0.30R
+    )
+    assert order is not None and order.valid is True
+    assert order.position_size_usd == pytest.approx(36000.0)
+    assert order.leverage_used == pytest.approx(3.0)
+    assert order.risk_usd == pytest.approx(72.0)  # reduced from $120 due to 3x cap
 
 
 def test_unknown_verdict_gives_no_order():
     assert compute_order("SIT ON HANDS", 70000.0, 1000.0, 68500.0, 74000.0) is None
 
 
-def test_the_one_atr_floor_sets_the_stop_when_the_threat_is_close():
-    """The case where the old mock math disagreed with operate (fixed 2026-10-07: mock now uses compute_order)."""
-    order = compute_order("GO LONG", 70000.0, 1000.0, 69800.0, 74000.0)
+def test_candidate_targets_sorts_directions_and_flags_reach():
+    d4h = {"calculated_resistance": 74000.0, "calculated_support": 67000.0, "poc_price": 71000.0, "vah": 72500.0, "val": 69000.0, "atr_14": 1000.0}
+    d15 = {"calculated_resistance": 70600.0, "calculated_support": 69500.0, "poc_price": 70100.0, "vah": 70400.0, "val": 69800.0}
+    liq_15m = {"closest_short_liquidations_above": [{"price_center": 70800.0}], "closest_long_liquidations_below": [{"price_center": 69200.0}]}
 
-    assert order.stop_loss == 69000.0
+    targets = candidate_targets(d4h, d15, 70000.0, liq_15m=liq_15m)
+    assert [t["price"] for t in targets["long"]] == sorted(t["price"] for t in targets["long"])
+    assert [t["price"] for t in targets["short"]] == sorted((t["price"] for t in targets["short"]), reverse=True)
+    far_long = next(t for t in targets["long"] if t["label"] == "4h_swing_high")
+    assert far_long["within_reach"] is False  # 4000 > 3 * 1000
 
 
-def test_operator_report_rounds_to_cents():
-    order = OrderCalc(True, 66732.115, 67450.0, 1.9361, 27392.7409)
+def test_operator_report_preserves_low_priced_decimals_and_cost_fields():
+    order = OrderCalc(True, 0.1181234, 0.1298765, 2.514, 5000.129, 2.604, 0.0904, 100.0, 0.5, 10000.0, None)
+    rep = build_operator_report(0.1234567, order)
 
-    assert build_operator_report(66976.624, order) == {
-        "order_type": "MARKET",
-        "entry_price": 66976.62,
-        "stop_loss": 66732.12,
-        "take_profit": 67450.0,
-        "risk_reward_ratio": 1.94,
-        "position_size_usd": 27392.74,
-    }
+    assert rep["entry_price"] == 0.123457
+    assert rep["stop_loss"] == 0.118123
+    assert rep["take_profit"] == 0.129877
+    assert rep["risk_reward_ratio"] == 2.51
+    assert rep["gross_risk_reward_ratio"] == 2.6
+    assert rep["cost_in_r"] == 0.09
+    assert rep["leverage_used"] == 0.5

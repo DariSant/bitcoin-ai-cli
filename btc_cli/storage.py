@@ -303,6 +303,13 @@ def read_ledger(path: str | os.PathLike) -> dict | None:
     return _read_recorded_json(path, dict)
 
 
+def read_history(path: str | os.PathLike) -> list[dict]:
+    """Read a strategy's trade history list, or [] if missing. Raises DamagedRecordError on corrupt JSON."""
+    if not os.path.exists(path):
+        return []
+    return _read_recorded_json(path, list)
+
+
 def write_ledger(path: str | os.PathLike, ledger_entry: dict) -> None:
     write_json_atomic(path, ledger_entry)
 

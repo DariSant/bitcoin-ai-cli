@@ -14,10 +14,14 @@
 data_dir = "."
 
 [market]  # [frozen]
-exchange_id = "binance"        # ccxt exchange class; "binance" = Binance spot
-market_type = "spot"           # must match exchange_id; written into every record
-analysis_candles = 200         # candles fetched per timeframe (4h and 15m) for the indicators
-resolution_candles = 100       # 15m candles fetched to resolve an open trade (100 = 25 hours)
+exchange_id = "binanceusdm"    # ccxt exchange class; "binanceusdm" = Binance USDT-M Perpetual
+market_type = "future"         # must match exchange_id; written into every record
+analysis_candles = 1000        # closed candles fetched per timeframe (4h and 15m) for indicators & RVOL
+resolution_candles = 100       # fallback lookback window if needed
+
+[costs]  # [frozen]
+fee_rate = 0.0005              # 0.05% Binance USDT-M taker fee per side
+slippage_bps = 2.0             # 2 bps (0.02%) assumed slippage per side
 
 [exchange_requests]  # not frozen: how market-data calls are retried, not which data is used
 timeout_seconds = 15           # one request
@@ -47,17 +51,32 @@ recheck_every_days = 30
 # EMA 34/89/144, RSI 13/47, VMA 20 and ATR 14 are not settings: their lengths are part of the
 # field names (ema_34, rsi_13, ...) that the prompts and records use.
 swing_lookback = 20            # candles for calculated_support / calculated_resistance
-volume_profile_bins = 10       # equal price bins for POC / VAH / VAL
+volume_profile_bins = 10       # minimum fallback bins for POC / VAH / VAL
+vp_atr_bin_mult = 0.25         # ATR multiplier setting Volume Profile bin width
 value_area_share = 0.70        # share of volume inside the value area
 
 [operator]  # [frozen]
-risk_usd = 100.0               # fixed dollar risk per trade (equity-based sizing is a Phase 1 item)
+risk_usd = 100.0               # legacy fallback / test baseline; live sizing uses % of current equity
 threat_buffer_atr = 0.5        # stop = threat level -/+ this many 15m ATRs
-min_stop_atr = 1.0             # operate only: the stop is at least this many 15m ATRs from entry
+min_stop_atr = 1.0             # minimum stop distance in 15m ATRs
+min_stop_4h_atr = 0.5          # minimum stop distance in 4h ATRs
+max_leverage = 3.0             # maximum notional / equity leverage cap
+min_rr_net = 1.5               # minimum net R:R after round-trip fees + slippage
+max_target_4h_atr = 3.0        # maximum target distance in 4h ATRs
+max_cost_r = 0.30              # maximum round-trip cost as a fraction of 1R
+max_hold_hours = 24            # forced TIME_EXIT after 24 hours
 analysis_max_age_seconds = 600 # operate ignores analyses older than this
-# Written into each operator payload for the record; the math does not use them yet.
-account_balance_usdt = 10000.0
-risk_per_trade_percent = 1.0
+account_balance_usdt = 10000.0 # starting virtual equity per strategy
+risk_per_trade_percent = 1.0   # equity risk per trade (%)
+
+[activity_gate]  # [frozen] thresholds; thresholds_checked_on & recheck_every_days are metadata
+enabled = true
+rvol_min = 0.5                 # skip if seasonal 1h RVOL < 0.5x of 20d UTC clock-hour median
+rvol_lookback_days = 20
+atr15_min_pct = 0.15           # skip if 15m ATR / price < 0.15%
+atr4h_min_pct = 0.60           # skip if 4h ATR / price < 0.60%
+thresholds_checked_on = 2026-12-03
+recheck_every_days = 30
 
 [gemini_tiers]  # not frozen: single-account model tiers (best -> wide fallback)
 tier_0 = ["gemini-4-hydrogen"]                                      # absolute best (core peak Orchestrator)

@@ -65,8 +65,12 @@ def render_execution_ticket(ticket: dict, strategy: str) -> None:
         f"[bold {panel_color}]Stop Loss:[/] ${ticket.get('stop_loss', 0):,.2f}",
         f"[bold {panel_color}]Take Profit:[/] ${ticket.get('take_profit', 0):,.2f}",
         f"[bold {panel_color}]Risk/Reward Ratio:[/] {ticket.get('risk_reward_ratio', 0):.2f}",
-        f"[bold {panel_color}]Position Size USD:[/] ${ticket.get('position_size_usd', 0):,.2f}"
+        f"[bold {panel_color}]Position Size USD:[/] ${ticket.get('position_size_usd', 0):,.2f}",
     ])
+    if ticket.get("risk_usd") is not None:
+        operator_summary_lines.append(f"[bold {panel_color}]Risk USD:[/] ${float(ticket['risk_usd']):,.2f}")
+    if ticket.get("leverage_used") is not None:
+        operator_summary_lines.append(f"[bold {panel_color}]Leverage:[/] {float(ticket['leverage_used']):.2f}x")
 
     operator_summary = "\n".join(operator_summary_lines)
 
@@ -142,10 +146,20 @@ def render_manager_report(report: dict, title: str, border_style: str) -> None:
     render_orchestrator_report(report, title, border_style)
 
 
-def render_invalid_ticket(verdict: str, current_price, threat_level, magnet_target, stop_loss: float, take_profit: float) -> None:
-    """Print the operator's diagnostic panel for a ticket that contradicts its direction."""
+def render_invalid_ticket(
+    verdict: str,
+    current_price,
+    threat_level,
+    magnet_target,
+    stop_loss: float,
+    take_profit: float,
+    reason: str | None = None,
+) -> None:
+    """Print the operator's diagnostic panel for a ticket rejected by validation."""
+    reason_line = f"Reason: {reason}\n" if reason else ""
     diagnostic_text = (
         f"[bold red]⛔ INVALID TICKET LOGIC DETECTED[/bold red]\n\n"
+        f"{reason_line}"
         f"Verdict: {verdict}\n"
         f"Current Price: {current_price}\n"
         f"Threat Level (from Agent 1): {threat_level} (Type: {type(threat_level)})\n"
@@ -173,7 +187,7 @@ def render_status_dashboard(summary: dict, damaged_warnings: list[str] | tuple[s
     elapsed = summary.get("last_check_elapsed", "never")
     last_line = f"{elapsed} ({last_ts})" if last_ts else "never"
     last_status = summary.get("last_status", "NONE")
-    status_color = "green" if last_status == "OK" else "yellow" if last_status in ("SKIPPED_OPEN_POSITIONS", "NONE") else "red"
+    status_color = "green" if last_status == "OK" else "yellow" if last_status in ("SKIPPED_OPEN_POSITIONS", "GATE_SKIPPED", "NONE") else "red"
 
     quota = summary.get("quota") or {}
     window = quota.get("window", "-")

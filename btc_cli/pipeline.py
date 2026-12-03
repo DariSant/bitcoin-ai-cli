@@ -34,7 +34,7 @@ from btc_cli.console import (
     render_technical_report,
     render_volume_report,
 )
-from btc_cli.indicators import calculate_indicators
+from btc_cli.indicators import calculate_indicators, compute_rvol, evaluate_activity_gate
 from btc_cli.quota_router import QuotaCoordinator, window_for_hour
 
 
@@ -66,14 +66,15 @@ def check_open_positions(
     symbol: str,
     strategy: str,
     candle_fetcher: Callable[[], list[list]] | None = None,
+    *,
+    exchange_id: str | None = None,
+    now_ms: int | None = None,
+    tick_fetcher: Callable[[int], list[dict] | None] | None = None,
+    funding_fetcher: Callable[[], list[dict]] | None = None,
 ) -> Position:
     """
-    Pre-flight check for open positions. Reads BASE_DIR/{strategy}/{symbol}_paper_ledger.json.
-    If OPEN, fetches recent 15m candles to see if TP/SL was hit.
-    If hit, logs to history and returns FREE (proceed). If not hit, returns OPEN (skip).
-    If no open position, returns FREE. A damaged ledger or history returns DAMAGED (skip).
+    Pre-flight check for open positions using 1m candles, ticks on ambiguous minutes, funding, and 24h TIME_EXIT.
     """
-    # Ensure strategy directory exists
     storage.ensure_strategy_dir(strategy)
 
     ledger_path = storage.ledger_path(strategy, symbol)
@@ -92,10 +93,18 @@ def check_open_positions(
     if not trade.get("entry_timestamp"):
         return Position.FREE
 
+    active_exchange = exchange_id or config.EXCHANGE_ID
+    effective_now_ms = int(datetime.now(timezone.utc).timestamp() * 1000) if now_ms is None else int(now_ms)
+    entry_ms = ledger.trade_entry_ms(trade)
+    entry_minute_ms = (entry_ms // 60_000) * 60_000
+
     try:
-        ohlcv = candle_fetcher() if candle_fetcher is not None else data.fetch_resolution_candles(symbol)
+        candles_1m = (
+            candle_fetcher()
+            if candle_fetcher is not None
+            else data.fetch_1m_candles_since(symbol, entry_minute_ms, now_ms=effective_now_ms, exchange_id=active_exchange)
+        )
     except data.MarketDataError as e:
-        # Never guess: the trade stays open and is checked again next run (AGENTS.md §2.6).
         logging.error(f"Could not fetch candles to check the open {strategy} trade", exc_info=True)
         console.print(
             f"[bold red]❌ Could not fetch market data to check the open {strategy.upper()} trade ({type(e.__cause__).__name__}). "
@@ -103,27 +112,41 @@ def check_open_positions(
         )
         return Position.UNCHECKED
 
-    exit_ = ledger.find_exit(trade, ohlcv)
+    ambiguous = ledger.ambiguous_minutes(trade, candles_1m)
+    ticks_by_minute = {
+        m_ts: (tick_fetcher(m_ts) if tick_fetcher is not None else data.fetch_minute_ticks(symbol, m_ts, exchange_id=active_exchange))
+        for m_ts in ambiguous
+    }
+    funding_rates = (
+        funding_fetcher()
+        if funding_fetcher is not None
+        else data.fetch_funding_payments(symbol, entry_ms, effective_now_ms, exchange_id=active_exchange)
+    )
 
-    if exit_ is not None:
-        pnl_usd = ledger.calculate_pnl(trade, exit_.result)
-        # The trade keeps the strategy_version it was opened with; this records the rules that resolved it.
+    res = ledger.resolve_trade(
+        trade,
+        candles_1m,
+        ticks_by_minute=ticks_by_minute,
+        funding_rates=funding_rates,
+        now_ms=effective_now_ms,
+    )
+
+    if res is not None:
         closed_trade = {
-            **ledger.close_trade(trade, exit_, pnl_usd),
+            **ledger.build_closed_trade(trade, res),
             "resolved_at_utc": storage.utc_iso(datetime.now(timezone.utc)),
             "resolved_by_strategy_version": config.STRATEGY_VERSION,
         }
         try:
             storage.move_to_history(ledger_path, history_path, closed_trade)
         except storage.DamagedRecordError as e:
-            # Nothing was written: the trade stays OPEN and is resolved again once history is repaired.
             return _block_on_damaged_record(strategy, "trade history", e)
 
         console.print(Panel(
-            f"[bold]Trade Closed ({strategy.upper()}):[/bold] {exit_.result}\n[bold]PnL:[/bold] ${pnl_usd:,.2f}",
+            f"[bold]Trade Closed ({strategy.upper()}):[/bold] {res.result} ({res.resolution_method})\n"
+            f"[bold]Net PnL:[/bold] ${res.pnl_net:,.2f} ({res.r_multiple:+.2f}R)",
             title="[Position Update]", border_style="cyan", box=box.ROUNDED, expand=False
         ))
-        # Allow pipeline to proceed
         return Position.FREE
 
     render_execution_ticket(trade, strategy)
@@ -131,13 +154,20 @@ def check_open_positions(
     return Position.OPEN
 
 
-def _reject_ticket(final_verdict: str, current_price, threat_level, magnet_target, order: trade_operator.OrderCalc) -> None:
-    """Show and record a ticket whose stop or target contradicts its direction."""
-    render_invalid_ticket(final_verdict, current_price, threat_level, magnet_target, order.stop_loss, order.take_profit)
+def _reject_ticket(
+    final_verdict: str,
+    current_price,
+    threat_level,
+    magnet_target,
+    order: trade_operator.OrderCalc,
+) -> None:
+    """Show and record a rejected ticket."""
+    reason = order.rejection_reason or "INVALID_DIRECTION"
+    render_invalid_ticket(final_verdict, current_price, threat_level, magnet_target, order.stop_loss, order.take_profit, reason=reason)
 
     timestamp_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
     log_entry = (
-        f"[{timestamp_str}] ERROR: INVALID TICKET LOGIC | "
+        f"[{timestamp_str}] ERROR: INVALID TICKET ({reason}) | "
         f"Verdict: {final_verdict} | "
         f"Price: {current_price} | "
         f"Threat: {threat_level} | "
@@ -242,17 +272,20 @@ def run_mock(filename: str) -> None:
         raise ValueError(f"Invalid verdict '{verdict}'. Must be 'GO LONG' or 'GO SHORT'.")
 
     current_price = operator_payload["current_price"]
-    # The same function operate uses, so mock checks the real math (including the 1-ATR stop floor).
     order = trade_operator.compute_order(
         verdict,
         current_price,
         operator_payload["atr_14"],
         operator_payload["agent_1_threat_level"],
         operator_payload["agent_2_magnet_target"],
+        atr_4h=operator_payload.get("atr_4h"),
+        equity_usd=operator_payload["account_balance_usdt"],
+        risk_pct=operator_payload["risk_per_trade_percent"],
     )
 
-    if not order.valid:
-        console.print(Panel("[bold red]⛔ INVALID TICKET: Mathematical risk logic or Magnet target contradicts the trade direction. Execution halted.[/bold red]", border_style="red", box=box.ROUNDED, expand=False))
+    if order is None or not order.valid:
+        reason = order.rejection_reason if order else "UNKNOWN_VERDICT"
+        console.print(Panel(f"[bold red]⛔ INVALID TICKET ({reason}): Risk math, costs, or target rejected the trade.[/bold red]", border_style="red", box=box.ROUNDED, expand=False))
         return
 
     operator_report = trade_operator.build_operator_report(current_price, order)
@@ -260,13 +293,8 @@ def run_mock(filename: str) -> None:
     # Render Operator Panel using centralized ticket
     ticket_data = {
         "verdict": verdict,
-        "order_type": operator_report.get("order_type"),
-        "entry_price": operator_report.get("entry_price"),
-        "stop_loss": operator_report.get("stop_loss"),
-        "take_profit": operator_report.get("take_profit"),
-        "risk_reward_ratio": operator_report.get("risk_reward_ratio"),
-        "position_size_usd": operator_report.get("position_size_usd"),
-        "entry_timestamp": datetime.now().timestamp()
+        **operator_report,
+        "entry_timestamp": datetime.now().timestamp(),
     }
     render_execution_ticket(ticket_data, "MOCK")
 
@@ -362,10 +390,17 @@ def run_check_setup(today: date | None = None) -> bool:
     if age > config.LIMITS_RECHECK_DAYS:
         warnings.append(
             f"The quota numbers were checked {age} days ago ({config.LIMITS_CHECKED_ON}). "
-            "Compare them with AI Studio > Rate limits, then update [gemini_quota] in config.toml."
+            r"Compare them with AI Studio > Rate limits, then update \[gemini_quota] in config.toml."
         )
     else:
         console.print(f"Quota numbers checked {config.LIMITS_CHECKED_ON} ({max(age, 0)} days ago; re-check every {config.LIMITS_RECHECK_DAYS}).")
+
+    gate_age = limits_age_days(config.ACTIVITY_GATE_CHECKED_ON, today)
+    if gate_age > config.ACTIVITY_GATE_RECHECK_DAYS:
+        warnings.append(
+            f"The Activity Gate thresholds were checked {gate_age} days ago ({config.ACTIVITY_GATE_CHECKED_ON}). "
+            r"Review \[activity_gate] in config.toml."
+        )
 
     for message in warnings:
         console.print(f"[yellow]Warning: {message}[/yellow]")
@@ -442,16 +477,17 @@ def run_cycle(
     symbol: str = "BTC/USDT:USDT",
     run_def: bool = True,
     run_greed: bool = True,
-    exchange_id: str = "binanceusdm",
+    exchange_id: str | None = None,
     now_utc: datetime | None = None,
     http_client: httpx.Client | None = None,
 ) -> bool:
-    """Execute one autonomous trading cycle: resolve open trades -> 3 subagents -> Orchestrator -> Operator.
+    """Execute one autonomous trading cycle: resolve open trades -> Activity Gate -> 3 subagents -> Orchestrator -> Operator.
 
     Uses a single ledger per strategy (never mutates `config.BASE_DIR` to `output_beta`),
     routes Gemini calls via the 4-tier Daily Organizational Chart, and writes `last_run.json`.
     Returns True if any strategy errored or remained blocked/unchecked (CLI exits 1).
     """
+    active_exchange = exchange_id or config.EXCHANGE_ID
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     now_ms = int(now.timestamp() * 1000)
     coordinator = QuotaCoordinator()
@@ -463,13 +499,8 @@ def run_cycle(
         s: check_open_positions(
             symbol,
             s,
-            candle_fetcher=lambda: data.fetch_futures_ohlcv(
-                symbol=symbol,
-                timeframe="15m",
-                limit=config.RESOLUTION_CANDLES,
-                exchange_id=exchange_id,
-                now_ms=now_ms,
-            ).values.tolist(),
+            exchange_id=active_exchange,
+            now_ms=now_ms,
         )
         for s in requested
     }
@@ -487,36 +518,65 @@ def run_cycle(
         if not failed:
             console.print("[yellow]All requested strategies have open positions. Skipping AI cycle.[/yellow]")
         _write_heartbeat(
-            now, symbol, exchange_id,
+            now, symbol, active_exchange,
             "PARTIAL_ERROR" if failed else "SKIPPED_OPEN_POSITIONS",
             quota_window, {}, strategies_summary, coordinator.daily_plan_summary(now)["alerts"],
         )
         return failed
 
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        _write_heartbeat(
-            now, symbol, exchange_id, "ERROR", quota_window, {}, strategies_summary,
-            coordinator.daily_plan_summary(now)["alerts"], error="GEMINI_API_KEY missing",
-        )
-        typer.secho("Error: GEMINI_API_KEY environment variable is missing. Please set it in your .env file.", fg=typer.colors.RED)
-        raise typer.Exit(code=1)
-
     try:
-        df_4h = data.fetch_futures_ohlcv(symbol=symbol, timeframe="4h", limit=config.ANALYSIS_CANDLES, exchange_id=exchange_id, now_ms=now_ms)
+        df_4h = data.fetch_futures_ohlcv(symbol=symbol, timeframe="4h", limit=config.ANALYSIS_CANDLES, exchange_id=active_exchange, now_ms=now_ms)
         data_4h = calculate_indicators(df_4h, "4h")
-        df_15m = data.fetch_futures_ohlcv(symbol=symbol, timeframe="15m", limit=config.ANALYSIS_CANDLES, exchange_id=exchange_id, now_ms=now_ms)
+        df_15m = data.fetch_futures_ohlcv(symbol=symbol, timeframe="15m", limit=config.ANALYSIS_CANDLES, exchange_id=active_exchange, now_ms=now_ms)
         data_15m = calculate_indicators(df_15m, "15m")
-        current_price = data.fetch_futures_ticker_price(symbol=symbol, exchange_id=exchange_id)
+        rvol = compute_rvol(df_15m)
+        gate = evaluate_activity_gate(data_4h, data_15m, rvol)
+        if not gate.passed:
+            rvol_str = f"{gate.rvol:.2f}x" if gate.rvol is not None else "n/a"
+            console.print(
+                f"[yellow]Market Activity Gate skipped cycle ({', '.join(gate.reasons)}): "
+                f"RVOL={rvol_str}, 15m ATR={gate.atr15_pct:.2f}%, 4h ATR={gate.atr4h_pct:.2f}%.[/yellow]"
+            )
+            for s in strategies_free:
+                strategies_summary[s] = {"position": "FREE", "action": "GATE_SKIPPED", "reasons": list(gate.reasons)}
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now),
+                    "strategy": s,
+                    "symbol": symbol,
+                    "action": "GATE_SKIPPED",
+                    "verdict": None,
+                    "gate_reasons": list(gate.reasons),
+                    "rvol": gate.rvol,
+                    "atr15_pct": round(gate.atr15_pct, 4),
+                    "atr4h_pct": round(gate.atr4h_pct, 4),
+                    "models_used": {},
+                })
+            _write_heartbeat(
+                now, symbol, active_exchange,
+                "PARTIAL_ERROR" if failed else "GATE_SKIPPED",
+                quota_window, {}, strategies_summary, coordinator.daily_plan_summary(now)["alerts"],
+            )
+            return failed
+
+        current_price = data.fetch_futures_ticker_price(symbol=symbol, exchange_id=active_exchange)
         liq_15m = _safe_liquidation_map(symbol, "15m", current_price, df_15m, now_ms, http_client)
         liq_4h = _safe_liquidation_map(symbol, "4h", current_price, df_4h, now_ms, http_client)
     except Exception as e:
         logging.error("Autonomous cycle failed while fetching futures metrics", exc_info=True)
         _write_heartbeat(
-            now, symbol, exchange_id, "ERROR", quota_window, {}, strategies_summary,
+            now, symbol, active_exchange, "ERROR", quota_window, {}, strategies_summary,
             coordinator.daily_plan_summary(now)["alerts"], error=str(e),
         )
         typer.secho("\n❌ Error: Could not fetch futures market metrics. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
+        raise typer.Exit(code=1)
+
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        _write_heartbeat(
+            now, symbol, active_exchange, "ERROR", quota_window, {}, strategies_summary,
+            coordinator.daily_plan_summary(now)["alerts"], error="GEMINI_API_KEY missing",
+        )
+        typer.secho("Error: GEMINI_API_KEY environment variable is missing. Please set it in your .env file.", fg=typer.colors.RED)
         raise typer.Exit(code=1)
 
     models_used: dict[str, str] = {}
@@ -535,12 +595,12 @@ def run_cycle(
             )
         if tech_text is None or tech_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Technical Analyst.[/bold red]")
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_unreachable")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_unreachable")
             return True
         models_used["subagent_technical"] = tech_model
         tech_report = _checked_reply(tech_text, agents.TechnicalSchema, "subagent_technical", "Subagent 1 (Technical Analyst)")
         if tech_report is None:
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_invalid")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_invalid")
             return True
         render_technical_report(tech_report)
 
@@ -552,12 +612,12 @@ def run_cycle(
             )
         if vol_text is None or vol_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Volume Analyst.[/bold red]")
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_unreachable")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_unreachable")
             return True
         models_used["subagent_volume"] = vol_model
         vol_report = _checked_reply(vol_text, agents.VolumeSchema, "subagent_volume", "Subagent 2 (Volume & Liquidity)")
         if vol_report is None:
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_invalid")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_invalid")
             return True
         render_volume_report(vol_report)
 
@@ -569,12 +629,12 @@ def run_cycle(
             )
         if liq_text is None or liq_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Liquidation Observer.[/bold red]")
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_unreachable")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_unreachable")
             return True
         models_used["subagent_liquidation"] = liq_model
         liq_report = _checked_reply(liq_text, agents.LiquidationSchema, "subagent_liquidation", "Subagent 3 (Liquidation Heatmap Observer)")
         if liq_report is None:
-            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_invalid")
+            _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_invalid")
             return True
         render_liquidation_report(liq_report)
 
@@ -612,7 +672,7 @@ def run_cycle(
             render_orchestrator_report(orch_report, title, border)
 
             analysis_path = storage.log_cycle_v2(
-                now_utc=now, strategy=strategy, symbol=symbol, exchange_id=exchange_id, market_type="future",
+                now_utc=now, strategy=strategy, symbol=symbol, exchange_id=active_exchange, market_type=config.MARKET_TYPE,
                 data_4h=data_4h, data_15m=data_15m, liq_15m=liq_15m, liq_4h=liq_4h,
                 tech_report=tech_report, vol_report=vol_report, liq_report=liq_report,
                 orchestrator_report=orch_report, models_used=strat_models, quota_window=quota_window,
@@ -628,6 +688,15 @@ def run_cycle(
                 })
                 continue
 
+            try:
+                history = storage.read_history(storage.history_path(strategy, symbol))
+            except storage.DamagedRecordError as e:
+                _block_on_damaged_record(strategy, "trade history", e)
+                failed = True
+                strategies_summary[strategy] = {"position": "FREE", "action": "BLOCKED"}
+                continue
+            equity_usd = trade_operator.current_equity(history)
+
             threat_level = data_15m["calculated_support"] if verdict == "GO LONG" else data_15m["calculated_resistance"]
             raw_magnet = vol_report.get("magnet_target", "")
             magnet_target = trade_operator.parse_magnet_target(raw_magnet)
@@ -635,24 +704,36 @@ def run_cycle(
                 magnet_target = data_15m["poc_price"]
                 console.print(f"[yellow]Warning: Could not parse Volume Magnet '{raw_magnet}'. Falling back to POC.[/yellow]")
 
-            order = trade_operator.compute_order(verdict, current_price, data_15m["atr_14"], threat_level, magnet_target)
+            order = trade_operator.compute_order(
+                verdict,
+                current_price,
+                data_15m["atr_14"],
+                threat_level,
+                magnet_target,
+                atr_4h=data_4h["atr_14"],
+                equity_usd=equity_usd,
+            )
             if order is None or not order.valid:
+                rejection_reason = order.rejection_reason if order and order.rejection_reason else "INVALID_DIRECTION_OR_TARGET"
                 if order is not None:
                     _reject_ticket(verdict, current_price, threat_level, magnet_target, order)
-                strategies_summary[strategy] = {"position": "FREE", "action": "REJECTED", "verdict": verdict}
+                strategies_summary[strategy] = {
+                    "position": "FREE", "action": "REJECTED", "verdict": verdict, "rejection_reason": rejection_reason,
+                }
                 storage.append_decision_record({
                     "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
-                    "action": "REJECTED", "verdict": verdict, "rejection_reason": "INVALID_DIRECTION_OR_TARGET",
+                    "action": "REJECTED", "verdict": verdict, "rejection_reason": rejection_reason,
                     "models_used": strat_models,
                 })
                 continue
 
             operator_payload = {
                 "verdict": verdict,
-                "account_balance_usdt": config.ACCOUNT_BALANCE_USDT,
+                "account_balance_usdt": equity_usd,
                 "risk_per_trade_percent": config.RISK_PER_TRADE_PERCENT,
                 "current_price": current_price,
                 "atr_14": data_15m["atr_14"],
+                "atr_4h": data_4h["atr_14"],
                 "agent_1_threat_level": threat_level,
                 "agent_2_magnet_target": magnet_target,
             }
@@ -677,8 +758,8 @@ def run_cycle(
                 **operator_report,
                 "schema_version": config.SCHEMA_VERSION,
                 "strategy_version": config.STRATEGY_VERSION,
-                "exchange": exchange_id,
-                "market_type": "future",
+                "exchange": active_exchange,
+                "market_type": config.MARKET_TYPE,
                 "strategy": strategy,
                 "trade_id": trade_id,
                 "entry_time_utc": storage.utc_iso(now),
@@ -698,17 +779,17 @@ def run_cycle(
         raise
     except genai.errors.APIError as e:
         logging.error("Gemini API Error in run_cycle", exc_info=True)
-        _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
+        _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
         typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
         raise typer.Exit(code=1)
     except Exception as e:
         logging.error("Unexpected error in run_cycle", exc_info=True)
-        _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
+        _write_heartbeat(now, symbol, active_exchange, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
         typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
         raise typer.Exit(code=1)
 
     _write_heartbeat(
-        now, symbol, exchange_id,
+        now, symbol, active_exchange,
         "PARTIAL_ERROR" if failed else "OK",
         quota_window, models_used, strategies_summary,
         coordinator.daily_plan_summary(now)["alerts"],

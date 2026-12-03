@@ -31,6 +31,8 @@ class Settings:
     market_type: str
     analysis_candles: int
     resolution_candles: int
+    fee_rate: float
+    slippage_bps: float
     exchange_timeout_seconds: int
     exchange_max_attempts: int
     primary_model: str
@@ -44,13 +46,27 @@ class Settings:
     limits_recheck_days: int
     swing_lookback: int
     volume_profile_bins: int
+    vp_atr_bin_mult: float
     value_area_share: float
     risk_usd: float
     threat_buffer_atr: float
     min_stop_atr: float
+    min_stop_4h_atr: float
+    max_leverage: float
+    min_rr_net: float
+    max_target_4h_atr: float
+    max_cost_r: float
+    max_hold_hours: int
     analysis_max_age_seconds: int
     account_balance_usdt: float
     risk_per_trade_percent: float
+    activity_gate_enabled: bool
+    activity_gate_rvol_min: float
+    activity_gate_rvol_lookback_days: int
+    activity_gate_atr15_min_pct: float
+    activity_gate_atr4h_min_pct: float
+    activity_gate_checked_on: date
+    activity_gate_recheck_days: int
     gemini_tiers: dict[str, tuple[str, ...]]
     peak_timezone: str
     core_peak_start_hour: int
@@ -62,7 +78,13 @@ class Settings:
     gemini_model_limits: dict[str, int]
 
 
-_KIND_NAMES = {int: "a whole number", float: "a number", str: "text in quotes", date: "a date without quotes, e.g. 2026-11-23"}
+_KIND_NAMES = {
+    int: "a whole number",
+    float: "a number",
+    str: "text in quotes",
+    bool: "true or false",
+    date: "a date without quotes, e.g. 2026-11-23",
+}
 
 
 def _value(raw: dict[str, Any], section: str, key: str, kind: type) -> Any:
@@ -175,6 +197,8 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         market_type=_value(raw, "market", "market_type", str),
         analysis_candles=_in_range(raw, "market", "analysis_candles", int, 0),
         resolution_candles=_in_range(raw, "market", "resolution_candles", int, 0),
+        fee_rate=_in_range(raw, "costs", "fee_rate", float, 0, 0.05, low_inclusive=True),
+        slippage_bps=_in_range(raw, "costs", "slippage_bps", float, 0, 500, low_inclusive=True),
         exchange_timeout_seconds=_in_range(raw, "exchange_requests", "timeout_seconds", int, 0),
         exchange_max_attempts=_in_range(raw, "exchange_requests", "max_attempts", int, 1, 3, low_inclusive=True),
         primary_model=_value(raw, "gemini", "primary_model", str),
@@ -188,13 +212,27 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         limits_recheck_days=_in_range(raw, "gemini_quota", "recheck_every_days", int, 0),
         swing_lookback=_in_range(raw, "indicators", "swing_lookback", int, 0),
         volume_profile_bins=_in_range(raw, "indicators", "volume_profile_bins", int, 0),
+        vp_atr_bin_mult=_in_range(raw, "indicators", "vp_atr_bin_mult", float, 0, 5.0),
         value_area_share=_in_range(raw, "indicators", "value_area_share", float, 0, 1),
         risk_usd=_in_range(raw, "operator", "risk_usd", float, 0),
         threat_buffer_atr=_in_range(raw, "operator", "threat_buffer_atr", float, 0, low_inclusive=True),
         min_stop_atr=_in_range(raw, "operator", "min_stop_atr", float, 0),
+        min_stop_4h_atr=_in_range(raw, "operator", "min_stop_4h_atr", float, 0, low_inclusive=True),
+        max_leverage=_in_range(raw, "operator", "max_leverage", float, 0, 20.0),
+        min_rr_net=_in_range(raw, "operator", "min_rr_net", float, 0),
+        max_target_4h_atr=_in_range(raw, "operator", "max_target_4h_atr", float, 0),
+        max_cost_r=_in_range(raw, "operator", "max_cost_r", float, 0, 1.0),
+        max_hold_hours=_in_range(raw, "operator", "max_hold_hours", int, 0, 168),
         analysis_max_age_seconds=_in_range(raw, "operator", "analysis_max_age_seconds", int, 0),
         account_balance_usdt=_in_range(raw, "operator", "account_balance_usdt", float, 0),
         risk_per_trade_percent=_in_range(raw, "operator", "risk_per_trade_percent", float, 0, 100),
+        activity_gate_enabled=_value(raw, "activity_gate", "enabled", bool),
+        activity_gate_rvol_min=_in_range(raw, "activity_gate", "rvol_min", float, 0, low_inclusive=True),
+        activity_gate_rvol_lookback_days=_in_range(raw, "activity_gate", "rvol_lookback_days", int, 1, low_inclusive=True),
+        activity_gate_atr15_min_pct=_in_range(raw, "activity_gate", "atr15_min_pct", float, 0, low_inclusive=True),
+        activity_gate_atr4h_min_pct=_in_range(raw, "activity_gate", "atr4h_min_pct", float, 0, low_inclusive=True),
+        activity_gate_checked_on=_value(raw, "activity_gate", "thresholds_checked_on", date),
+        activity_gate_recheck_days=_in_range(raw, "activity_gate", "recheck_every_days", int, 0),
         gemini_tiers=tiers,
         peak_timezone=_timezone(raw, "gemini_routing", "peak_timezone"),
         core_peak_start_hour=core_start,
@@ -257,6 +295,10 @@ MARKET_TYPE = _settings.market_type
 ANALYSIS_CANDLES = _settings.analysis_candles
 RESOLUTION_CANDLES = _settings.resolution_candles
 
+# [costs]
+FEE_RATE = _settings.fee_rate
+SLIPPAGE_BPS = _settings.slippage_bps
+
 # [exchange_requests]
 EXCHANGE_TIMEOUT_SECONDS = _settings.exchange_timeout_seconds
 EXCHANGE_MAX_ATTEMPTS = _settings.exchange_max_attempts
@@ -279,15 +321,31 @@ LIMITS_RECHECK_DAYS = _settings.limits_recheck_days
 # [indicators]
 SWING_LOOKBACK = _settings.swing_lookback
 VOLUME_PROFILE_BINS = _settings.volume_profile_bins
+VP_ATR_BIN_MULT = _settings.vp_atr_bin_mult
 VALUE_AREA_SHARE = _settings.value_area_share
 
 # [operator]
 RISK_USD = _settings.risk_usd
 THREAT_BUFFER_ATR = _settings.threat_buffer_atr
 MIN_STOP_ATR = _settings.min_stop_atr
+MIN_STOP_4H_ATR = _settings.min_stop_4h_atr
+MAX_LEVERAGE = _settings.max_leverage
+MIN_RR_NET = _settings.min_rr_net
+MAX_TARGET_4H_ATR = _settings.max_target_4h_atr
+MAX_COST_R = _settings.max_cost_r
+MAX_HOLD_HOURS = _settings.max_hold_hours
 ANALYSIS_MAX_AGE_SECONDS = _settings.analysis_max_age_seconds
 ACCOUNT_BALANCE_USDT = _settings.account_balance_usdt
 RISK_PER_TRADE_PERCENT = _settings.risk_per_trade_percent
+
+# [activity_gate]
+ACTIVITY_GATE_ENABLED = _settings.activity_gate_enabled
+ACTIVITY_GATE_RVOL_MIN = _settings.activity_gate_rvol_min
+ACTIVITY_GATE_RVOL_LOOKBACK_DAYS = _settings.activity_gate_rvol_lookback_days
+ACTIVITY_GATE_ATR15_MIN_PCT = _settings.activity_gate_atr15_min_pct
+ACTIVITY_GATE_ATR4H_MIN_PCT = _settings.activity_gate_atr4h_min_pct
+ACTIVITY_GATE_CHECKED_ON = _settings.activity_gate_checked_on
+ACTIVITY_GATE_RECHECK_DAYS = _settings.activity_gate_recheck_days
 
 # [gemini_tiers], [gemini_routing] & [gemini_model_limits]
 GEMINI_TIERS = _settings.gemini_tiers
@@ -307,4 +365,4 @@ GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 # (owner decision 2026-10-07). "0.x" versions are warm-up data; "1.0" is the first official
 # version, once Phase 1 is complete. Records without it are legacy "0.0".
 SCHEMA_VERSION = 2
-STRATEGY_VERSION = "0.2"
+STRATEGY_VERSION = "0.3"

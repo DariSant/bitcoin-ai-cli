@@ -64,18 +64,22 @@ def test_a_short_outage_while_checking_a_trade_is_ridden_out(run_cli, exchange, 
     stub_liquidation_feed(monkeypatch, exchange)
     ledger_path = storage.ledger_path("defensive", "BTC/USDT:USDT")
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_epoch = clock.epoch - 1800
+    entry_min_ms = (int(entry_epoch * 1000) // 60_000) * 60_000
+    exchange.candles["1m"] = [
+        [entry_min_ms + i * 60_000, 67000.0, 69000.0 if i == 5 else 67200.0, 66950.0, 68800.0 if i == 5 else 67100.0, 10.0]
+        for i in range(10)
+    ]
     storage.write_ledger(ledger_path, {
         "symbol": "BTC/USDT:USDT",
         "status": "OPEN",
-        "entry_timestamp": clock.epoch - 1800,
+        "entry_timestamp": entry_epoch,
         "verdict": "GO LONG",
         "entry_price": 67000.0,
         "stop_loss": 66000.0,
         "take_profit": 68500.0,
         "position_size_usd": 6700.0,
     })
-    closed_ts = int((clock.epoch - 900) * 1000)
-    exchange.candles["15m"] = [*exchange.candles["15m"][:-1], [closed_ts, 67000.0, 69000.0, 66950.0, 68800.0, 100.0]]
     original = exchange.fetch_ohlcv
     failures = [ccxt.RequestTimeout("slow")]
 
@@ -175,3 +179,47 @@ def test_fetch_futures_ohlcv_and_liquidation_inputs_offline(exchange):
     assert float(result["oi"].iloc[0]["sumOpenInterestValue"]) == 50_000_000.0
     assert float(result["top_ls"].iloc[0]["longShortRatio"]) == 1.5
     assert float(result["taker"].iloc[0]["buySellRatio"]) == 1.2
+
+
+def test_fetch_1m_candles_since_paginates_dedupes_and_drops_forming(exchange):
+    t0 = 1_700_000_040_000
+    # 1201 bars -> page 1 returns 1000, page 2 returns 201 (last one forming)
+    exchange.candles["1m"] = [
+        [t0 + i * 60_000, 100.0, 101.0, 99.0, 100.5, 1.0]
+        for i in range(1201)
+    ]
+    now_ms = t0 + 1200 * 60_000 + 5_000  # 1200th bar is closed, 1200+1th? Wait: index 1200 opens at +1200*60s so still forming!
+    bars = data.fetch_1m_candles_since("BTC/USDT:USDT", t0, now_ms=now_ms)
+    assert len(bars) == 1200
+    assert bars[0][0] == t0
+    assert bars[-1][0] == t0 + 1199 * 60_000
+
+
+def test_fetch_minute_ticks_filters_strictly_to_minute_and_returns_none_on_error(exchange):
+    min_open = 1_700_000_040_000
+    exchange.trades[min_open] = [
+        {"timestamp": min_open - 1, "price": 99.0, "id": "prev"},
+        {"timestamp": min_open + 100, "price": 100.5, "id": "in1"},
+        {"timestamp": min_open + 59_999, "price": 101.0, "id": "in2"},
+        {"timestamp": min_open + 60_000, "price": 102.0, "id": "next"},
+    ]
+    ticks = data.fetch_minute_ticks("BTC/USDT:USDT", min_open)
+    assert ticks == [
+        {"timestamp": min_open + 100, "price": 100.5, "id": "in1"},
+        {"timestamp": min_open + 59_999, "price": 101.0, "id": "in2"},
+    ]
+
+    exchange.error = ccxt.BadSymbol("nope")
+    assert data.fetch_minute_ticks("BTC/USDT:USDT", min_open) is None
+
+
+def test_fetch_funding_payments_filters_to_hold_window(exchange):
+    start_ms = 1_700_000_000_000
+    end_ms = start_ms + 8 * 3_600_000
+    exchange.funding_history = [
+        {"timestamp": start_ms, "fundingRate": 0.0001},            # exact start: ignored
+        {"timestamp": start_ms + 3_600_000, "fundingRate": 0.0002},
+        {"timestamp": end_ms + 1, "fundingRate": 0.0003},          # after exit: ignored
+    ]
+    events = data.fetch_funding_payments("BTC/USDT:USDT", start_ms, end_ms)
+    assert events == [{"timestamp": start_ms + 3_600_000, "fundingRate": 0.0002}]

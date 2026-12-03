@@ -126,22 +126,27 @@ def test_quota_429_cascades_down_tiers_and_never_switches_to_output_beta(run_cli
 
 
 def test_open_positions_skip_ai_then_close_and_reanalyze_when_target_hits(run_cli, gemini, exchange, clock, mock_liquidation_feed, tmp_path):
+    entry_min_ms = (int(clock.epoch * 1000) // 60_000) * 60_000
+    exchange.candles["1m"] = [
+        [entry_min_ms, 66819.0, 66900.0, 66700.0, 66850.0, 5.0],
+        [entry_min_ms + 60_000, 66850.0, 66950.0, 66800.0, 66900.0, 5.0],
+    ]
     gemini.script = _script_replies("GO LONG", "GO LONG")
     assert run_cli("run").exit_code == 0
 
     # Second run while both trades are OPEN -> 0 Gemini calls
-    clock.advance(60)
+    clock.advance(180)
     out2 = run_cli("run")
     assert out2.exit_code == 0
     assert "Skipping AI cycle" in out2.output
     assert read_json(tmp_path / "last_run.json")["status"] == "SKIPPED_OPEN_POSITIONS"
 
-    # Price hits take profit on a newly closed 15m candle -> closes both trades and runs fresh analysis
-    clock.advance(3600)
-    closed_ts = int((clock.epoch - 900) * 1000)
-    base_15m = load_candles("15m")
-    # Keep full history + append a closed candle hitting 69000 (above TP 68500)
-    exchange.candles["15m"] = [*base_15m[:-1], [closed_ts, 67000.0, 69000.0, 66900.0, 68800.0, 150.0]]
+    # Price hits take profit on a subsequent closed 1m candle -> closes both trades and runs fresh analysis
+    clock.advance(300)
+    exchange.candles["1m"].extend([
+        [entry_min_ms + 2 * 60_000, 66900.0, 69000.0, 66850.0, 68800.0, 20.0],
+        [entry_min_ms + 3 * 60_000, 68800.0, 68900.0, 68700.0, 68850.0, 10.0],
+    ])
 
     gemini.script = _script_replies("SIT ON HANDS", "SIT ON HANDS")
     out3 = run_cli("run")
@@ -149,6 +154,24 @@ def test_open_positions_skip_ai_then_close_and_reanalyze_when_target_hits(run_cl
     assert "Trade Closed (DEFENSIVE): WIN" in out3.output
     assert "Trade Closed (GREEDY): WIN" in out3.output
     assert (tmp_path / "output_alpha" / "defensive" / "BTC_USDT_USDT_trade_history.json").exists()
+
+
+def test_activity_gate_skips_before_any_gemini_call(run_cli, gemini, exchange, monkeypatch, tmp_path):
+    # Force low 15m ATR volatility threshold so gate fails cleanly before Gemini
+    monkeypatch.setattr(config, "ACTIVITY_GATE_ATR15_MIN_PCT", 5.0)
+
+    out = run_cli("run")
+
+    assert out.exit_code == 0, out.output
+    assert "Market Activity Gate skipped cycle" in out.output
+    assert "LOW_VOLATILITY_15M" in out.output
+    assert gemini.calls == []
+    hb = read_json(tmp_path / "last_run.json")
+    assert hb["status"] == "GATE_SKIPPED"
+    assert hb["strategies"]["defensive"]["action"] == "GATE_SKIPPED"
+    decisions = (tmp_path / "output_alpha" / "decisions.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(decisions) == 2
+    assert json.loads(decisions[0])["action"] == "GATE_SKIPPED"
 
 
 def test_invalid_subagent_stops_cycle_and_invalid_one_orchestrator_skips_only_that_strategy(run_cli, gemini, mock_liquidation_feed, tmp_path):
