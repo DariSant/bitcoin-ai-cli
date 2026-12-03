@@ -30,8 +30,8 @@ When the user runs `/wrap_up`, execute this exact sequence (see [`.agents/skills
 
 1. Append a concise entry to `.agents/PROJECT_HISTORY.md` (date, completed plan steps, key decisions, next step).
 2. Clean `.agents/TODO.md` by deleting all completed (`[x]`) tasks and queuing the next step's tasks from `.agents/execution_plan/SUMMARY.md` / `.agents/execution_plan/EXECUTION_PLAN.md`.
-3. Run `git status` and verify zero secret or `.env` leaks.
-4. Propose a `git commit` if advisable and ask whether any newly discovered project norm should be added to `.agents/AGENTS.md`.
+3. Run `git status` and `git branch -vv` to verify zero secret or `.env` leaks and inspect the current Git state (uncommitted changes, active branch, ahead/behind `origin`, merged branches).
+4. Ask the user what to do with the Git state — **leave unchanged**, **commit**, **merge**, **push**, and/or **delete merged branches** (never run `git commit`, `git merge`, `git push`, or branch deletion without explicit approval) — and ask whether any newly discovered project norm should be added to `.agents/AGENTS.md`.
 
 ## 6. Free-First Data & Engineering Resourcefulness
 
@@ -71,7 +71,8 @@ The CLI orchestrates one **Orchestrator** (Defensive & Greedy modes) fed by **3 
 
 ### Coding-Agent Orchestration (Auto vs. `/swarm`)
 
-The coordinator triggers parallel multi-agent execution automatically whenever a task benefits from concurrent workstreams (e.g., independent `data.py`/`liquidation.py`, `agents.py`/`pipeline.py`, `cli.py`, or audit slices); otherwise it uses single-agent or sequential execution per [`.agents/subagents/SUBAGENTS.md`](subagents/SUBAGENTS.md).
+- **Standing Swarm Default:** Keep Swarm active in this project unless the user explicitly says otherwise.
+- **Workstream Slicing:** The coordinator triggers parallel multi-agent execution automatically whenever a task benefits from concurrent workstreams (e.g., independent `data.py`/`liquidation.py`, `agents.py`/`pipeline.py`, `cli.py`, or audit slices); otherwise it uses single-agent or sequential execution per [`.agents/subagents/SUBAGENTS.md`](subagents/SUBAGENTS.md).
 
 - **Execution Mechanism:** Use `invoke_subagent` / `run_workflow` by default, or the `swarm` board tool when `/swarm` is active.
 - **Coordinator Authority:** Owns task slicing, locking wire contracts (`btc_cli/agents.py` schemas, `btc_cli/storage.py` records, `.agents/skills/*/SKILL.md`) before fanning out writers, landing edits, updating `.agents/TODO.md`, and running Section 8 gates. Workers never edit `.agents/TODO.md`, `.agents/PROJECT_HISTORY.md`, or run `git commit`/`git push`.
