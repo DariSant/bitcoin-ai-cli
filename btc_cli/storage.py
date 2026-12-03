@@ -399,7 +399,7 @@ def log_cycle_v2(
             "timestamp_utc": utc_iso(now_utc),
             "symbol": symbol,
             "command_run": "run",
-            "schema_version": config.V2_SCHEMA_VERSION,
+            "schema_version": config.SCHEMA_VERSION,
             "strategy_version": config.STRATEGY_VERSION,
             "exchange": exchange_id,
             "market_type": market_type,
@@ -468,6 +468,75 @@ def read_last_run() -> dict | None:
         return data if isinstance(data, dict) else None
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
         logging.error(f"Could not read last_run heartbeat at {path}", exc_info=e)
+        return None
+
+
+def load_open_trades(symbol: str | None = None) -> tuple[dict[str, list[dict]], list[str]]:
+    """Read active ledgers without creating folders or modifying damaged files."""
+    prefix = f"{sanitize_symbol(symbol, '_')}_" if symbol else ""
+    open_by_strategy: dict[str, list[dict]] = {"defensive": [], "greedy": []}
+    warnings: list[str] = []
+
+    for strategy in ("defensive", "greedy"):
+        folder = pathlib.Path(config.BASE_DIR) / strategy
+        if not folder.is_dir():
+            continue
+        pattern = f"{prefix}paper_ledger.json" if prefix else "*_paper_ledger.json"
+        for path in sorted(folder.glob(pattern)):
+            try:
+                content = _read_recorded_json(path, dict)
+            except DamagedRecordError as e:
+                warnings.append(f"Damaged {strategy} ledger ({display_path(e.path)}): {e.reason}")
+                continue
+            if content.get("status") == "OPEN":
+                open_by_strategy[strategy].append(content)
+    return open_by_strategy, warnings
+
+
+def load_trade_histories(symbol: str | None = None) -> tuple[dict[str, list[dict]], list[str]]:
+    """Read closed trade histories without creating folders or modifying damaged files."""
+    prefix = f"{sanitize_symbol(symbol, '_')}_" if symbol else ""
+    history_by_strategy: dict[str, list[dict]] = {"defensive": [], "greedy": []}
+    warnings: list[str] = []
+
+    for strategy in ("defensive", "greedy"):
+        folder = pathlib.Path(config.BASE_DIR) / strategy
+        if not folder.is_dir():
+            continue
+        pattern = f"{prefix}trade_history.json" if prefix else "*_trade_history.json"
+        for path in sorted(folder.glob(pattern)):
+            try:
+                content = _read_recorded_json(path, list)
+            except DamagedRecordError as e:
+                warnings.append(f"Damaged {strategy} history ({display_path(e.path)}): {e.reason}")
+                continue
+            history_by_strategy[strategy].extend(t for t in content if isinstance(t, dict))
+    return history_by_strategy, warnings
+
+
+def read_latest_analysis(strategy: str) -> dict | None:
+    """Read the newest analysis for `strategy` using `latest.json` or falling back to v0/v1 files."""
+    base = pathlib.Path(config.BASE_DIR) / "analyze" / strategy
+    pointer_path = base / "latest.json"
+    if pointer_path.is_file():
+        try:
+            pointer = read_analysis(pointer_path)
+            analysis = pointer.get("analysis")
+            if isinstance(analysis, dict):
+                return analysis
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+            logging.error(f"Could not read latest analysis pointer {pointer_path}", exc_info=e)
+
+    if not base.is_dir():
+        return None
+    files = [p for p in base.rglob("*_analysis.json") if p.is_file()]
+    if not files:
+        return None
+    newest = max(files, key=lambda p: (_recorded_time(p), p.name))
+    try:
+        return read_analysis(newest)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        logging.error(f"Could not read analysis {newest}", exc_info=e)
         return None
 
 

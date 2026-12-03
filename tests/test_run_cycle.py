@@ -7,7 +7,7 @@ import pytest
 from google.genai import errors
 
 from btc_cli import config, data, storage
-from tests.characterization.support import manager_report, read_json, tech_report, vol_report
+from tests.helpers import cycle_replies, manager_report, read_json, stub_liquidation_feed, tech_report, vol_report
 from tests.conftest import load_candles
 
 
@@ -73,7 +73,7 @@ def test_autonomous_run_cycle_routes_4_tiers_writes_schema_v2_and_opens_single_l
     assert not (tmp_path / "output_beta").exists()
 
     ledger_data = read_json(ledger_file)
-    assert ledger_data["schema_version"] == config.V2_SCHEMA_VERSION
+    assert ledger_data["schema_version"] == config.SCHEMA_VERSION
     assert ledger_data["verdict"] == "GO LONG"
     assert ledger_data["market_type"] == "future"
 

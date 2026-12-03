@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1] / "btc_cli"
-PURE_MODULES = ["indicators", "trade_operator", "ledger", "liquidation"]
+PURE_MODULES = ["indicators", "trade_operator", "ledger", "liquidation", "report"]
 # Anything that touches the network, the disk, the terminal or the CLI.
 IMPURE_IMPORTS = {"ccxt", "google", "os", "pathlib", "shutil", "socket", "requests", "rich", "typer", "logging"}
 

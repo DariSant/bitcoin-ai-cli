@@ -306,6 +306,5 @@ GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 # STRATEGY_VERSION: bump for any §2.4 change, including a [frozen] value in config.toml
 # (owner decision 2026-10-07). "0.x" versions are warm-up data; "1.0" is the first official
 # version, once Phase 1 is complete. Records without it are legacy "0.0".
-SCHEMA_VERSION = 1
-V2_SCHEMA_VERSION = 2
+SCHEMA_VERSION = 2
 STRATEGY_VERSION = "0.2"

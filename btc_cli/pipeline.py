@@ -21,14 +21,16 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
-from btc_cli import agents, config, data, ledger, liquidation, storage, trade_operator
+from btc_cli import agents, config, data, ledger, liquidation, report, storage, trade_operator
 from btc_cli.console import (
     console,
     render_execution_ticket,
+    render_history_table,
     render_invalid_ticket,
     render_liquidation_report,
     render_manager_report,
     render_orchestrator_report,
+    render_status_dashboard,
     render_technical_report,
     render_volume_report,
 )
@@ -129,52 +131,6 @@ def check_open_positions(
     return Position.OPEN
 
 
-def _print_timeframe_metrics(title: str, d: dict) -> None:
-    typer.secho(title, fg=typer.colors.BLUE, bold=True)
-    typer.echo(f"Current Price : ${d['price']:,.2f}")
-    typer.echo(f"Volume / VMA (20) : {d['volume']} / {d['vma_20']}")
-    typer.echo(f"Volume Profile POC: ${d['poc_price']}")
-    typer.echo(f"EMAs (34,89,144) : {d['ema_34']}, {d['ema_89']}, {d['ema_144']}")
-    typer.echo(f"RSI (13,47)      : {d['rsi_13']}, {d['rsi_47']}")
-    typer.echo(f"RSI Delta        : {d['rsi_delta']}")
-    typer.echo(f"Volatility (ATR 14): ${d['atr_14']}")
-    typer.echo(f"Value Area (VAL - VAH): ${d['val']} - ${d['vah']} ({d['va_status']})")
-    typer.echo(f"Mean Reversion: {d['dist_144_percent']}% from EMA | {d['dist_poc_percent']}% from POC")
-
-
-def run_status(symbol: str = 'BTC/USDT') -> None:
-    """
-    Fetch MTF (4h, 15m) data for a given symbol and print the raw metrics.
-    No AI analysis is executed.
-    """
-    try:
-        exchange = data.create_exchange()
-
-        # Fetch and analyze data for both timeframes
-        df_4h = data.fetch_ohlcv_data(exchange, symbol, '4h')
-        data_4h = calculate_indicators(df_4h, '4h')
-        df_15m = data.fetch_ohlcv_data(exchange, symbol, '15m')
-        data_15m = calculate_indicators(df_15m, '15m')
-
-    except (RuntimeError, ValueError, Exception) as e:
-        logging.error("Failed to calculate metrics", exc_info=True)
-        typer.secho(f"\n❌ Error: Could not calculate metrics. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
-        raise typer.Exit(code=1)
-
-    # Print the raw metrics cleanly to the console (header hardcodes BTC/USDT, see TODO.md cleanup item)
-    typer.secho("\n📊 Multi-Timeframe Analysis (Binance: BTC/USDT)", fg=typer.colors.CYAN, bold=True)
-    typer.secho("=" * 60, fg=typer.colors.CYAN)
-    _print_timeframe_metrics("📈 4H Macro Trend Metrics", data_4h)
-    typer.secho("-" * 60, fg=typer.colors.CYAN)
-    _print_timeframe_metrics("📉 15m Micro Trend Metrics", data_15m)
-    typer.secho("=" * 60 + "\n", fg=typer.colors.CYAN)
-
-    # Status is saved under the "system" strategy
-    filepath = storage.log_execution("status", "system", symbol, data_4h, data_15m)
-    now_utc_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-    console.print(f"[dim]💾 [{now_utc_str}] Footprint saved to: {storage.display_path(filepath)}[/dim]")
-
-
 def _reject_ticket(final_verdict: str, current_price, threat_level, magnet_target, order: trade_operator.OrderCalc) -> None:
     """Show and record a ticket whose stop or target contradicts its direction."""
     render_invalid_ticket(final_verdict, current_price, threat_level, magnet_target, order.stop_loss, order.take_profit)
@@ -192,151 +148,72 @@ def _reject_ticket(final_verdict: str, current_price, threat_level, magnet_targe
     storage.append_operator_error(log_entry)
 
 
-def run_operate(symbol: str = 'BTC/USDT', run_def: bool = True, run_greed: bool = True) -> bool:
-    """
-    Execute trading operations based on recent analysis.
-    Returns True if a damaged ledger or history, or unavailable market data, blocked a strategy (the CLI then exits 1).
-    """
-    positions = {s: check_open_positions(symbol, s) for s, wanted in (("defensive", run_def), ("greedy", run_greed)) if wanted}
-    strategies_to_run = [s for s, position in positions.items() if position is Position.FREE]
-    damaged = any(position.failed for position in positions.values())
+# --- Read-Only Information Flows (0 network, 0 Gemini, 0 writes) ---
 
-    # Known P2 issue: operate never calls Gemini but still requires the key and a client.
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        typer.secho("Error: GEMINI_API_KEY environment variable is missing. Please set it in your .env file.", fg=typer.colors.RED)
-        raise typer.Exit(code=1)
 
-    client = agents.make_client(api_key)
+def run_status_dashboard(symbol: str | None = None, now_utc: datetime | None = None) -> None:
+    """Display last check age, active positions, alerts, and Day/Month/Year/Historic P&L."""
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    last_run = storage.read_last_run()
+    open_trades, open_warnings = storage.load_open_trades(symbol)
+    histories, hist_warnings = storage.load_trade_histories(symbol)
+    quota_summary = QuotaCoordinator().daily_plan_summary(now, read_only=True)
+    summary = report.build_status_summary(last_run, open_trades, histories, quota_summary, now)
+    render_status_dashboard(summary, [*open_warnings, *hist_warnings])
 
-    for strategy in strategies_to_run:
-        most_recent_file = storage.latest_analysis(strategy, symbol, datetime.now(timezone.utc), config.ANALYSIS_MAX_AGE_SECONDS)
-        if most_recent_file is None:
-            console.print(f"[yellow]No recent analysis found for {strategy.upper()} strategy.[/yellow]")
+
+def run_history(symbol: str | None = None, run_def: bool = True, run_greed: bool = True, limit: int = 20) -> None:
+    """Display recent closed trades newest first."""
+    histories, warnings = storage.load_trade_histories(symbol)
+    for w in warnings:
+        console.print(f"[yellow]Warning: {w}[/yellow]")
+    selected: list[dict] = []
+    if run_def:
+        for t in histories.get("defensive", []):
+            selected.append({**t, "strategy": t.get("strategy", "defensive")})
+    if run_greed:
+        for t in histories.get("greedy", []):
+            selected.append({**t, "strategy": t.get("strategy", "greedy")})
+    epoch_min = datetime.min.replace(tzinfo=timezone.utc)
+    selected.sort(key=lambda t: report.trade_close_utc(t) or epoch_min, reverse=True)
+    render_history_table(selected, limit)
+
+
+def run_last(run_def: bool = True, run_greed: bool = True) -> None:
+    """Display the latest saved Orchestrator & Subagent reports for the selected strategies."""
+    strategies = [s for s, wanted in (("defensive", run_def), ("greedy", run_greed)) if wanted]
+    found_any = False
+    for strategy in strategies:
+        analysis = storage.read_latest_analysis(strategy)
+        if analysis is None:
+            console.print(f"[dim]No saved analysis found for {strategy.upper()}.[/dim]")
             continue
-
-        try:
-            analysis = storage.read_analysis(most_recent_file)
-
-            timestamp_str = analysis.get("metadata", {}).get("timestamp")
-            if not timestamp_str:
-                raise ValueError("No timestamp found in metadata.")
-
-            file_time = datetime.fromisoformat(timestamp_str)
-            now_dt = datetime.now(timezone.utc) if file_time.tzinfo else datetime.now()
-
-            diff = now_dt - file_time
-            if diff.total_seconds() > config.ANALYSIS_MAX_AGE_SECONDS:
-                console.print(f"[yellow]No recent analysis has been run in the last {config.ANALYSIS_MAX_AGE_SECONDS // 60} minutes for {strategy.upper()}.[/yellow]")
-                continue
-
-            synthesis = analysis.get("agent_3_synthesis", {})
-            final_verdict = synthesis.get("final_verdict", "SIT ON HANDS")
-
-            if final_verdict == "SIT ON HANDS":
-                console.print(f"\n[yellow]{strategy.capitalize()} Verdict: SIT ON HANDS. Bypassing execution.[/yellow]")
-                continue
-
-            console.print(f"\n[green]Proceeding to Agent 4 Execution for {strategy.upper()} Strategy...[/green]")
-
-            # --- Python Short-Circuit Routing & Operator Payload Construction ---
-            raw_15m = analysis.get("raw_market_data", {}).get("15m", {})
-
-            current_price = raw_15m.get("price")
-            atr_14 = raw_15m.get("atr_14")
-            poc_price = raw_15m.get("poc_price")
-            calculated_support = raw_15m.get("calculated_support")
-            calculated_resistance = raw_15m.get("calculated_resistance")
-
-            if final_verdict == "GO LONG":
-                agent_1_threat_level = calculated_support
-            else: # "GO SHORT"
-                agent_1_threat_level = calculated_resistance
-
-            raw_magnet_string = analysis.get("agent_2_volume", {}).get("magnet_target", "")
-
-            agent_2_magnet_target = trade_operator.parse_magnet_target(raw_magnet_string)
-            if agent_2_magnet_target is None:
-                agent_2_magnet_target = poc_price
-                console.print(f"[yellow]Warning: Could not parse Agent 2 Magnet '{raw_magnet_string}'. Falling back to POC.[/yellow]")
-
-            operator_payload = {
-                "verdict": final_verdict,
-                "account_balance_usdt": config.ACCOUNT_BALANCE_USDT,
-                "risk_per_trade_percent": config.RISK_PER_TRADE_PERCENT,
-                "current_price": current_price,
-                "atr_14": atr_14,
-                "agent_1_threat_level": agent_1_threat_level,
-                "agent_2_magnet_target": agent_2_magnet_target
-            }
-
-            # --- The Python Operator ---
-            entry_price = current_price
-            order = trade_operator.compute_order(final_verdict, current_price, atr_14, agent_1_threat_level, agent_2_magnet_target)
-            if order is None:
-                continue
-            if not order.valid:
-                _reject_ticket(final_verdict, current_price, agent_1_threat_level, agent_2_magnet_target, order)
-                continue
-
-            operator_report = trade_operator.build_operator_report(entry_price, order)
-
-            # Render Operator Panel using centralized ticket
-            ticket_data = {
-                "verdict": final_verdict,
-                "order_type": operator_report.get("order_type"),
-                "entry_price": operator_report.get("entry_price"),
-                "stop_loss": operator_report.get("stop_loss"),
-                "take_profit": operator_report.get("take_profit"),
-                "risk_reward_ratio": operator_report.get("risk_reward_ratio"),
-                "position_size_usd": operator_report.get("position_size_usd"),
-                "entry_timestamp": datetime.now().timestamp()
-            }
-            render_execution_ticket(ticket_data, strategy)
-
-            # --- Save Execution Footprint ---
-            now_utc = datetime.now(timezone.utc)
-            now = storage.local_now(now_utc)
-            source = storage.analysis_link(most_recent_file, analysis)
-            filepath = storage.write_execution_footprint(now, now_utc, strategy, symbol, operator_payload, operator_report, source)
-
-            now_utc_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-            console.print(f"[dim]💾 [{now_utc_str}] Execution Footprint saved to: {storage.display_path(filepath)}[/dim]")
-
-            # --- Save Active Ledger (paper_ledger.json) ---
-            ledger_path = storage.ledger_path(strategy, symbol)
-
-            ledger_entry = {
-                "symbol": symbol,
-                "status": "OPEN",
-                "entry_timestamp": now.timestamp(),
-                "verdict": operator_payload["verdict"],
-                "order_type": operator_report.get("order_type"),
-                "entry_price": operator_report.get("entry_price"),
-                "stop_loss": operator_report.get("stop_loss"),
-                "take_profit": operator_report.get("take_profit"),
-                "risk_reward_ratio": operator_report.get("risk_reward_ratio"),
-                "position_size_usd": operator_report.get("position_size_usd"),
-                **storage.record_header(),
-                "strategy": strategy,
-                "trade_id": storage.record_id(now_utc, strategy, symbol),
-                "entry_time_utc": storage.utc_iso(now_utc),
-                **source,
-            }
-
-            storage.write_ledger(ledger_path, ledger_entry)
-
-            now_utc_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-            console.print(f"[dim]💾 [{now_utc_str}] Active Ledger updated: {storage.display_path(ledger_path)}[/dim]")
-
-        except typer.Exit:
-            raise
-        except Exception as e:
-            logging.error(f"Failed to read or parse analysis file {most_recent_file} for {strategy}", exc_info=True)
-            typer.secho(f"\n❌ Error: Could not read analysis file for {strategy}. Check error.log.\n", fg=typer.colors.RED, bold=True)
-            continue
-
-    return damaged
+        found_any = True
+        meta = analysis.get("metadata", {})
+        ts_utc = meta.get("timestamp_utc") or meta.get("timestamp") or "-"
+        models = meta.get("models_used") or {}
+        models_str = ", ".join(f"{k}={v}" for k, v in models.items()) if isinstance(models, dict) and models else "-"
+        console.print(
+            f"\n[bold cyan]{strategy.upper()} Latest Analysis[/bold cyan] "
+            f"({meta.get('symbol', '-')} @ {ts_utc}, schema v{storage.schema_version_of(analysis)}, "
+            f"strategy {storage.strategy_version_of(analysis)}, window={meta.get('quota_window', '-')})\n"
+            f"[dim]Models: {models_str}[/dim]"
+        )
+        tech = storage.extract_subagent_report(analysis, "technical")
+        vol = storage.extract_subagent_report(analysis, "volume_liquidity")
+        liq = storage.extract_subagent_report(analysis, "liquidation_heatmap")
+        orch = storage.extract_synthesis(analysis)
+        if tech:
+            render_technical_report(tech)
+        if vol:
+            render_volume_report(vol)
+        if liq:
+            render_liquidation_report(liq)
+        if orch:
+            border = "magenta" if strategy == "defensive" else "yellow"
+            render_orchestrator_report(orch, f"[{strategy.capitalize()} Orchestrator Synthesis]", border)
+    if not found_any:
+        console.print("[yellow]Run `uv run app.py run` to generate the first analysis.[/yellow]")
 
 
 def run_mock(filename: str) -> None:
@@ -395,162 +272,13 @@ def run_mock(filename: str) -> None:
 
 
 def _checked_reply(text: str, schema: type, agent: str, label: str) -> dict | None:
-    """The validated reply, or None after logging the raw text and telling the user (TODO.md "AI responses are not validated")."""
+    """The validated reply, or None after logging the raw text and telling the user."""
     try:
         return agents.parse_reply(text, schema, agent)
     except agents.InvalidReplyError as e:
         logging.error(f"Invalid reply from {e.agent} ({e.reason}). Raw text: {e.raw}")
         console.print(f"[bold red]❌ {label} gave an invalid reply ({e.reason}). Details in error.log.[/bold red]")
         return None
-
-
-def _route_to_beta_if_fallback(active_model: str | None) -> None:
-    """Known P0 bug: one fallback answer moves the rest of this process to output_beta (config.BETA_DIR)."""
-    if active_model == config.FALLBACK_MODEL:
-        config.BASE_DIR = config.BETA_DIR
-
-
-def _run_manager(client: genai.Client, router: agents.ModelRouter, symbol: str, strategy: str, prompt: str, tech_report: dict, vol_report: dict, data_4h: dict, data_15m: dict, models_used: dict[str, str]) -> bool:
-    """Agent 3 for one strategy: ask, show the synthesis and save the analysis footprint.
-
-    `models_used` holds the models that answered Agents 1 and 2; this strategy's Agent 3 is added to a copy.
-    Returns False if neither model answered or the reply was invalid: only this strategy is skipped,
-    the other still runs, and the command then exits 1.
-    """
-    label = strategy.capitalize()
-    with console.status(f"[bold cyan]Agent 3 ({label} Manager) Thinking... (Model: {config.PRIMARY_MODEL})[/bold cyan]", spinner="dots"):
-        manager_text, active_model = agents.query_llm_with_fallback(client, prompt, agents.Agent3ManagerSchema, f"agent_3_{strategy}", symbol, router)
-
-    if manager_text is None:
-        # Skip only this strategy; the other one may still run.
-        console.print("[bold red][CRITICAL] Both models unreachable. Skipping cycle.[/bold red]")
-        return False
-
-    _route_to_beta_if_fallback(active_model)
-
-    report = _checked_reply(manager_text, agents.Agent3ManagerSchema, f"agent_3_{strategy}", f"Agent 3 ({label} Manager)")
-    if report is None:
-        console.print(f"[yellow]Skipping the {label} strategy this cycle.[/yellow]")
-        return False
-
-    title, border = ("[Defensive Strategy Synthesis]", "magenta") if strategy == "defensive" else ("[Greedy Strategy Synthesis]", "yellow")
-    render_manager_report(report, title, border)
-
-    models_used = {**models_used, f"agent_3_{strategy}": active_model}
-    filepath = storage.log_execution("analyze", strategy, symbol, data_4h, data_15m, tech_report, vol_report, report, models_used=models_used)
-    now_utc_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-    console.print(f"[dim]💾 [{now_utc_str}] {label} Footprint saved to: {storage.display_path(filepath)}[/dim]")
-    return True
-
-
-def run_analyze(symbol: str = 'BTC/USDT', run_def: bool = True, run_greed: bool = True) -> bool:
-    """
-    Fetch MTF (4h, 15m) data for a given symbol and execute trading analysis via AI agents.
-    Outputs the Lead Market Strategist thesis for active strategies.
-    Returns True if the run failed in part (a damaged ledger or history blocked a strategy, or
-    neither AI model answered); the CLI then exits 1 so a scheduler notices.
-    """
-    def_position = check_open_positions(symbol, "defensive") if run_def else None
-    greed_position = check_open_positions(symbol, "greedy") if run_greed else None
-    skip_def = def_position is not Position.FREE
-    skip_greed = greed_position is not Position.FREE
-    failed = any(position is not None and position.failed for position in (def_position, greed_position))
-
-    # If every requested strategy already has an open trade, there is nothing to analyze.
-    # Stop here so we don't waste AI calls on Agents 1 and 2 whose reports would be thrown away.
-    if skip_def and skip_greed:
-        if not failed:
-            console.print("[yellow]All requested strategies have open positions. Skipping AI analysis to save API calls.[/yellow]")
-        return failed
-
-    # Ensure the Gemini API key is loaded securely
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        typer.secho("Error: GEMINI_API_KEY environment variable is missing. Please set it in your .env file.", fg=typer.colors.RED)
-        raise typer.Exit(code=1)
-
-    try:
-        exchange = data.create_exchange()
-
-        # Fetch and analyze data for both timeframes (silently)
-        df_4h = data.fetch_ohlcv_data(exchange, symbol, '4h')
-        data_4h = calculate_indicators(df_4h, '4h')
-        df_15m = data.fetch_ohlcv_data(exchange, symbol, '15m')
-        data_15m = calculate_indicators(df_15m, '15m')
-
-    except (RuntimeError, ValueError, Exception) as e:
-        logging.error("Failed to calculate metrics", exc_info=True)
-        typer.secho(f"\n❌ Error: Could not calculate metrics. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
-        raise typer.Exit(code=1)
-
-    try:
-        client = agents.make_client(api_key)
-        # One router per run: once the primary model fails, later agents go straight to the fallback.
-        router = agents.ModelRouter()
-
-        tech_payload = agents.build_tech_payload(data_4h, data_15m)
-        vol_payload = agents.build_vol_payload(data_4h, data_15m)
-
-        # --- Agent 1: Technical Analyst ---
-        with console.status(f"[bold cyan]Agent 1 (Technical Analyst) Thinking... (Model: {config.PRIMARY_MODEL})[/bold cyan]", spinner="dots"):
-            agent1_text, active_model = agents.query_llm_with_fallback(client, agents.build_technical_prompt(tech_payload), agents.Agent1TechSchema, "agent_1_technical", symbol, router)
-
-        if agent1_text is None:
-            console.print("[bold red][CRITICAL] Both models unreachable. Skipping cycle.[/bold red]")
-            return True
-
-        _route_to_beta_if_fallback(active_model)
-        models_used = {"agent_1_technical": active_model}
-
-        tech_report = _checked_reply(agent1_text, agents.Agent1TechSchema, "agent_1_technical", "Agent 1 (Technical Analyst)")
-        if tech_report is None:
-            # Both strategies need Agent 1, so the whole cycle is skipped; auto still runs operate.
-            console.print("[yellow]Skipping this cycle.[/yellow]")
-            return True
-
-        render_technical_report(tech_report)
-
-        # --- Agent 2: Liquidity/Volume Analyst ---
-        with console.status(f"[bold cyan]Agent 2 (Liquidity/Volume Analyst) Thinking... (Model: {config.PRIMARY_MODEL})[/bold cyan]", spinner="dots"):
-            agent2_text, active_model = agents.query_llm_with_fallback(client, agents.build_volume_prompt(vol_payload), agents.Agent2VolumeSchema, "agent_2_volume", symbol, router)
-
-        if agent2_text is None:
-            console.print("[bold red][CRITICAL] Both models unreachable. Skipping cycle.[/bold red]")
-            return True
-
-        _route_to_beta_if_fallback(active_model)
-        models_used["agent_2_volume"] = active_model
-
-        vol_report = _checked_reply(agent2_text, agents.Agent2VolumeSchema, "agent_2_volume", "Agent 2 (Liquidity/Volume Analyst)")
-        if vol_report is None:
-            console.print("[yellow]Skipping this cycle.[/yellow]")
-            return True
-
-        render_volume_report(vol_report)
-
-        # --- Agent 3: Lead Market Strategist, one call per strategy ---
-        answered = True
-        if not skip_def:
-            answered &= _run_manager(client, router, symbol, "defensive", agents.build_defensive_prompt(tech_report, vol_report, data_15m), tech_report, vol_report, data_4h, data_15m, models_used)
-
-        if not skip_greed:
-            answered &= _run_manager(client, router, symbol, "greedy", agents.build_greedy_prompt(tech_report, vol_report, data_15m), tech_report, vol_report, data_4h, data_15m, models_used)
-        if not answered:
-            failed = True
-
-    except typer.Exit:
-        # Re-raise Typer's Exit exception so the CLI can exit gracefully
-        raise
-    except genai.errors.APIError as e:
-        logging.error("Gemini API Error", exc_info=True)
-        typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
-        raise typer.Exit(code=1)
-    except Exception as e:
-        logging.error("Unexpected error during AI analysis", exc_info=True)
-        typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
-        raise typer.Exit(code=1)
-
-    return failed
 
 
 # --- check-setup ---
@@ -697,7 +425,7 @@ def _write_heartbeat(
         "symbol": symbol,
         "exchange": exchange_id,
         "market_type": "future",
-        "schema_version": config.V2_SCHEMA_VERSION,
+        "schema_version": config.SCHEMA_VERSION,
         "strategy_version": config.STRATEGY_VERSION,
         "status": status,
         "quota_window": quota_window,
@@ -947,7 +675,7 @@ def run_cycle(
                 "entry_timestamp": now_local.timestamp(),
                 "verdict": verdict,
                 **operator_report,
-                "schema_version": config.V2_SCHEMA_VERSION,
+                "schema_version": config.SCHEMA_VERSION,
                 "strategy_version": config.STRATEGY_VERSION,
                 "exchange": exchange_id,
                 "market_type": "future",

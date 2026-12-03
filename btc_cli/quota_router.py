@@ -171,7 +171,7 @@ class QuotaCoordinator:
             "alerts": [],
         }
 
-    def _ensure_loaded(self, day_key: str) -> None:
+    def _ensure_loaded(self, day_key: str, read_only: bool = False) -> None:
         if not self._loaded_from_disk:
             self._loaded_from_disk = True
             path = str(self.state_path)
@@ -199,7 +199,8 @@ class QuotaCoordinator:
         if self._state["quota_day"] != day_key:
             # New Pacific Time quota day: rebuild the daily organizational chart and reset counters.
             self._state = self._fresh_state(day_key)
-            self._save()
+            if not read_only:
+                self._save()
 
     def _save(self) -> None:
         if self._damaged_disk:
@@ -216,19 +217,19 @@ class QuotaCoordinator:
             return int(observed)
         return int(config.GEMINI_MODEL_LIMITS.get(model, 0))
 
-    def remaining(self, model: str, now_utc: datetime | None = None) -> int:
+    def remaining(self, model: str, now_utc: datetime | None = None, read_only: bool = False) -> int:
         day_key = quota_day_key(now_utc)
-        self._ensure_loaded(day_key)
+        self._ensure_loaded(day_key, read_only=read_only)
         if model in self._state["exhausted"]:
             return 0
         limit = self._limit_for(model)
         used = int(self._state["used"].get(model, 0))
         return max(0, limit - used)
 
-    def assigned_model(self, role: str, now_utc: datetime | None = None) -> str | None:
+    def assigned_model(self, role: str, now_utc: datetime | None = None, read_only: bool = False) -> str | None:
         """Model assigned by the reset-time organizational chart for the current slot and role."""
         utc_dt = _as_utc(now_utc)
-        self._ensure_loaded(quota_day_key(utc_dt))
+        self._ensure_loaded(quota_day_key(utc_dt), read_only=read_only)
         canonical = _ROLE_ALIASES.get(role, role)
         if canonical not in ALL_SLOT_ROLES:
             raise ValueError(f"Unknown quota role: {role!r}")
@@ -239,19 +240,20 @@ class QuotaCoordinator:
         role: str,
         now_utc: datetime | None = None,
         excluded: Iterable[str] = (),
+        read_only: bool = False,
     ) -> str | None:
         """Pick the chart-assigned model for `role` at `now_utc`, cascading down tiers if unavailable."""
         utc_dt = _as_utc(now_utc)
         skip = set(excluded)
-        assigned = self.assigned_model(role, utc_dt)
-        if assigned and assigned not in skip and self.remaining(assigned, utc_dt) > 0:
+        assigned = self.assigned_model(role, utc_dt, read_only=read_only)
+        if assigned and assigned not in skip and self.remaining(assigned, utc_dt, read_only=read_only) > 0:
             return assigned
 
         start_tier = model_tier(assigned) or ("tier_0" if is_peak_hours(utc_dt) else "tier_3_wide")
         for candidate in _ordered_tier_models(start_tier):
             if candidate in skip:
                 continue
-            if self.remaining(candidate, utc_dt) > 0:
+            if self.remaining(candidate, utc_dt, read_only=read_only) > 0:
                 return candidate
         return None
 
@@ -290,10 +292,10 @@ class QuotaCoordinator:
         })
         self._save()
 
-    def window_breakdown(self, now_utc: datetime | None = None) -> dict[str, dict[str, list[str]]]:
+    def window_breakdown(self, now_utc: datetime | None = None, read_only: bool = False) -> dict[str, dict[str, list[str]]]:
         """Summarize models assigned per (window, role_group) in today's organizational chart."""
         utc_dt = _as_utc(now_utc)
-        self._ensure_loaded(quota_day_key(utc_dt))
+        self._ensure_loaded(quota_day_key(utc_dt), read_only=read_only)
         chart = self._state["daily_chart"]
         summary: dict[str, dict[str, list[str]]] = {
             "core_peak": {"orchestrator": [], "subagents": []},
@@ -314,11 +316,11 @@ class QuotaCoordinator:
                     summary[win]["subagents"].append(m)
         return summary
 
-    def daily_plan_summary(self, now_utc: datetime | None = None) -> dict[str, Any]:
+    def daily_plan_summary(self, now_utc: datetime | None = None, read_only: bool = False) -> dict[str, Any]:
         """Snapshot of the active window, slot assignments, daily breakdown, and per-model RPD."""
         utc_dt = _as_utc(now_utc)
         day_key = quota_day_key(utc_dt)
-        self._ensure_loaded(day_key)
+        self._ensure_loaded(day_key, read_only=read_only)
         peak_dt = utc_dt.astimezone(ZoneInfo(config.PEAK_TIMEZONE))
         current_slot = slot_key(utc_dt)
         models_status: dict[str, dict[str, Any]] = {}
@@ -341,8 +343,8 @@ class QuotaCoordinator:
             "slot": current_slot,
             "window": window_for_hour(peak_dt.hour),
             "quota_day": day_key,
-            "slot_assignments": {role: self.select_model(role, utc_dt) for role in ALL_SLOT_ROLES},
-            "window_breakdown": self.window_breakdown(utc_dt),
+            "slot_assignments": {role: self.select_model(role, utc_dt, read_only=read_only) for role in ALL_SLOT_ROLES},
+            "window_breakdown": self.window_breakdown(utc_dt, read_only=read_only),
             "models": models_status,
             "alerts": list(self._state["alerts"]),
         }

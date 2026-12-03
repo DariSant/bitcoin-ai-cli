@@ -7,8 +7,8 @@ import pytest
 from google.genai import errors
 
 from btc_cli import agents, config
-from tests.characterization.support import files_under
 from tests.conftest import FALLBACK_MODEL, PRIMARY_MODEL
+from tests.helpers import files_under, stub_liquidation_feed
 
 
 def server_error(code: int = 503) -> errors.ServerError:
@@ -74,14 +74,15 @@ def test_request_key_and_permission_errors_stop_without_fallback(code, gemini):
     assert gemini.sleeps == []
 
 
-def test_a_bad_key_stops_analyze_with_exit_1_and_writes_no_record(run_cli, gemini, tmp_path):
+def test_a_bad_key_stops_run_with_exit_1_and_writes_no_trade_data(run_cli, gemini, exchange, monkeypatch, tmp_path):
+    stub_liquidation_feed(monkeypatch, exchange)
     gemini.script = [client_error(401)]
 
-    out = run_cli("analyze")
+    out = run_cli("run")
 
     assert out.exit_code == 1
     assert "AI processing failed" in out.output
-    assert gemini.models_used() == [PRIMARY_MODEL]
+    assert gemini.models_used() == ["gemini-3.6-flash"]
     assert not [f for f in files_under(tmp_path) if f.startswith("output_")]
 
 
@@ -126,9 +127,9 @@ def test_max_attempts_1_means_no_retries(gemini, monkeypatch):
 
 
 def test_every_client_has_the_configured_timeout(run_cli, gemini):
-    gemini.script = ["Canned answer."]
+    gemini.models.list = lambda: []
 
-    assert run_cli("ask", "What is ATR?").exit_code == 0
+    run_cli("check-setup")
 
     (kwargs,) = gemini.client_kwargs
     assert kwargs["http_options"].timeout == config.GEMINI_TIMEOUT_SECONDS * 1000

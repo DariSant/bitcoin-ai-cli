@@ -24,7 +24,7 @@ def test_record_header_carries_versions_and_data_source():
 
 
 def test_versions_are_set_for_the_warm_up_period():
-    assert config.SCHEMA_VERSION == 1
+    assert config.SCHEMA_VERSION == 2
     # "0.x" is warm-up; "1.0" is the first official version (owner decision 2026-10-07).
     assert config.STRATEGY_VERSION.startswith("0.")
 
@@ -381,7 +381,7 @@ def test_write_and_read_last_run_heartbeat_and_log_cycle_v2(tmp_path):
     assert out.exists()
     assert ":" not in out.name
     pointer = json.loads((Path(config.BASE_DIR) / "analyze" / "defensive" / "latest.json").read_text(encoding="utf-8"))
-    assert pointer["analysis"]["metadata"]["schema_version"] == config.V2_SCHEMA_VERSION
+    assert pointer["analysis"]["metadata"]["schema_version"] == config.SCHEMA_VERSION
     assert pointer["analysis"]["orchestrator_synthesis"]["final_verdict"] == "GO LONG"
 
 

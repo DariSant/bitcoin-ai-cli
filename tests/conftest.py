@@ -267,7 +267,7 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
 
 @pytest.fixture
 def run_cli() -> Callable[..., Any]:
-    """Invoke the real Typer app, e.g. run_cli("analyze", "--def")."""
+    """Invoke the real Typer app, e.g. run_cli("run", "--def")."""
     runner = CliRunner()
 
     def run(*args: str) -> Any:

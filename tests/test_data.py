@@ -5,9 +5,8 @@ import httpx
 import pandas as pd
 import pytest
 
-from btc_cli import config, data
-from tests.characterization.support import read_json
-from tests.characterization.test_resolution import LONG, NEXT_CANDLE, candle, write_ledger
+from btc_cli import config, data, storage
+from tests.helpers import cycle_replies, read_json, stub_liquidation_feed
 
 
 class Flaky:
@@ -51,16 +50,32 @@ def test_permanent_exchange_errors_are_not_retried(error, exchange):
     assert call.calls == 1 and exchange.sleeps == []
 
 
-def test_one_exchange_object_per_run_with_timeout_and_rate_limit(run_cli, exchange):
-    assert run_cli("status").exit_code == 0
+def test_one_exchange_object_per_run_with_timeout_and_rate_limit(run_cli, exchange, gemini, monkeypatch):
+    stub_liquidation_feed(monkeypatch, exchange)
+    gemini.script = cycle_replies("SIT ON HANDS", "SIT ON HANDS")
+
+    assert run_cli("run").exit_code == 0
 
     assert exchange.instances == 1
     assert exchange.options == [{"timeout": config.EXCHANGE_TIMEOUT_SECONDS * 1000, "enableRateLimit": True}]
 
 
-def test_a_short_outage_while_checking_a_trade_is_ridden_out(run_cli, exchange, tmp_path):
-    write_ledger(tmp_path, "defensive", LONG)
-    exchange.candles["15m"] = [candle(NEXT_CANDLE, 67600.0, 66950.0)]
+def test_a_short_outage_while_checking_a_trade_is_ridden_out(run_cli, exchange, gemini, clock, monkeypatch, tmp_path):
+    stub_liquidation_feed(monkeypatch, exchange)
+    ledger_path = storage.ledger_path("defensive", "BTC/USDT:USDT")
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    storage.write_ledger(ledger_path, {
+        "symbol": "BTC/USDT:USDT",
+        "status": "OPEN",
+        "entry_timestamp": clock.epoch - 1800,
+        "verdict": "GO LONG",
+        "entry_price": 67000.0,
+        "stop_loss": 66000.0,
+        "take_profit": 68500.0,
+        "position_size_usd": 6700.0,
+    })
+    closed_ts = int((clock.epoch - 900) * 1000)
+    exchange.candles["15m"] = [*exchange.candles["15m"][:-1], [closed_ts, 67000.0, 69000.0, 66950.0, 68800.0, 100.0]]
     original = exchange.fetch_ohlcv
     failures = [ccxt.RequestTimeout("slow")]
 
@@ -70,24 +85,48 @@ def test_a_short_outage_while_checking_a_trade_is_ridden_out(run_cli, exchange, 
         return original(*args, **kwargs)
 
     exchange.fetch_ohlcv = flaky_fetch
+    gemini.script = cycle_replies("SIT ON HANDS", None)
 
-    out = run_cli("operate", "--def")
+    out = run_cli("run", "--def")
 
     assert out.exit_code == 0, out.output
-    assert read_json(tmp_path / "output_alpha" / "defensive" / "BTC_USDT_trade_history.json")[0]["result"] == "WIN"
+    assert read_json(storage.history_path("defensive", "BTC/USDT:USDT"))[0]["result"] == "WIN"
     assert exchange.sleeps == [2.0]
 
 
-def test_an_outage_on_one_strategy_does_not_stop_the_other(run_cli, exchange, tmp_path):
-    """Defensive has an open trade whose check fails; Greedy has none and still reaches its analysis lookup."""
-    write_ledger(tmp_path, "defensive", LONG)
-    exchange.error = ccxt.NetworkError("outage")
+def test_an_outage_on_one_strategy_does_not_stop_the_other(run_cli, exchange, gemini, clock, monkeypatch, tmp_path):
+    """Defensive has an open trade whose check fails; Greedy has none and still runs."""
+    stub_liquidation_feed(monkeypatch, exchange)
+    ledger_path = storage.ledger_path("defensive", "BTC/USDT:USDT")
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    storage.write_ledger(ledger_path, {
+        "symbol": "BTC/USDT:USDT",
+        "status": "OPEN",
+        "entry_timestamp": clock.epoch - 1800,
+        "verdict": "GO LONG",
+        "entry_price": 67000.0,
+        "stop_loss": 66000.0,
+        "take_profit": 68500.0,
+        "position_size_usd": 6700.0,
+    })
+    # Exhaust retries on Defensive's open-position check (3 attempts), then succeed for Greedy + cycle
+    original = exchange.fetch_ohlcv
+    calls = {"n": 0}
 
-    out = run_cli("operate")
+    def fail_first_check(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] <= config.EXCHANGE_MAX_ATTEMPTS:
+            raise ccxt.NetworkError("outage")
+        return original(*args, **kwargs)
+
+    exchange.fetch_ohlcv = fail_first_check
+    gemini.script = cycle_replies(None, "SIT ON HANDS")
+
+    out = run_cli("run")
 
     assert out.exit_code == 1
     assert "Could not fetch market data to check the open DEFENSIVE trade" in out.output
-    assert "No recent analysis found for GREEDY strategy." in out.output
+    assert "Greedy Verdict: SIT ON HANDS" in out.output
 
 
 # --- v2 Futures & Closed-Candle Helpers ---

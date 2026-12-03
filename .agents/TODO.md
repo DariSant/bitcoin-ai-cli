@@ -31,6 +31,15 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Add `query_llm_with_quota` to `btc_cli/agents.py` and `render_liquidation_report` / `render_orchestrator_report` to `btc_cli/console.py`.
 - [x] Implement `run_cycle` in `btc_cli/pipeline.py` and `@app.command("run")` in `btc_cli/cli.py` (single ledger per strategy, never switching to `output_beta`).
 - [x] Add `tests/test_run_cycle.py` + `tests/test_storage.py` v2 tests and run full verification gates.
+- [x] Commit Phase 3 (`6aed8cc`) on `refactor/v2-autonomous-agents`.
+
+## Phase 4 — Read-Only Information CLI & Test Suite Rebuild
+
+- [x] Bump `SCHEMA_VERSION = 2` and add pure `btc_cli/report.py` (`tests/test_architecture.py` `PURE_MODULES`) + `tests/test_report.py`.
+- [x] Add read-only storage loaders (`load_open_trades`, `load_trade_histories`, `read_latest_analysis`) and `QuotaCoordinator(..., read_only=True)`.
+- [x] Add `render_status_dashboard`, `render_history_table`, `run_status_dashboard`, `run_history`, `run_last`, remove legacy v1 commands (`analyze`, `operate`, `auto`, `ask`, `commands`).
+- [x] Retire `tests/characterization/`, move reusable helpers to `tests/helpers.py`, rebuild top-level tests + `tests/test_info_cli.py`, and rewrite `README.md`.
+- [x] Run Phase 4 verification gates (`uv run pytest`, `TZ=EST5`, `--help`, `mock`, scratch `status`).
 - [x] Add futures & closed-candle helpers to `btc_cli/data.py` + `tests/test_data.py`.
 - [x] Add non-text model filter, runtime skill loader, `LiquidationSchema`, and 3-subagent Orchestrator prompt builder to `btc_cli/agents.py` + tests in `tests/test_agents.py` & `tests/test_check_setup.py`.
 - [x] Run Phase 2 verification gates (`uv run pytest`, `TZ=EST5`, `mock_long.json`, `mock_short.json`, `git status`).
