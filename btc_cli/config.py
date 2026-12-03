@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = PROJECT_ROOT / "config.toml"
@@ -50,6 +51,15 @@ class Settings:
     analysis_max_age_seconds: int
     account_balance_usdt: float
     risk_per_trade_percent: float
+    gemini_tiers: dict[str, tuple[str, ...]]
+    peak_timezone: str
+    core_peak_start_hour: int
+    core_peak_end_hour: int
+    peak_start_hour: int
+    peak_end_hour: int
+    cadence_minutes: int
+    quota_reset_timezone: str
+    gemini_model_limits: dict[str, int]
 
 
 _KIND_NAMES = {int: "a whole number", float: "a number", str: "text in quotes", date: "a date without quotes, e.g. 2026-11-23"}
@@ -81,8 +91,84 @@ def _in_range(raw: dict[str, Any], section: str, key: str, kind: type, low: floa
     return value
 
 
+def _timezone(raw: dict[str, Any], section: str, key: str) -> str:
+    value = _value(raw, section, key, str)
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as e:
+        raise ConfigError(f"[{section}] {key} is not a valid timezone: {value!r}") from e
+    return value
+
+
+def _model_list(raw: dict[str, Any], section: str, key: str, limits: dict[str, int]) -> tuple[str, ...]:
+    try:
+        value = raw[section][key]
+    except (KeyError, TypeError) as e:
+        raise ConfigError(f"[{section}] {key} is missing") from e
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"[{section}] {key} must be a non-empty list of model names")
+    models: list[str] = []
+    for item in value:
+        if type(item) is not str or not item.strip():
+            raise ConfigError(f"[{section}] {key} must contain non-empty strings, found {item!r}")
+        if item not in limits:
+            raise ConfigError(f"[{section}] {key} lists unknown model {item!r} missing from [gemini_model_limits]")
+        models.append(item)
+    return tuple(models)
+
+
+def _model_limits(raw: dict[str, Any], section: str) -> dict[str, int]:
+    section_val = raw.get(section)
+    if not isinstance(section_val, dict) or not section_val:
+        raise ConfigError(f"[{section}] is missing or empty")
+    limits: dict[str, int] = {}
+    for model, limit in section_val.items():
+        if type(model) is not str or not model.strip():
+            raise ConfigError(f"[{section}] model name must be a non-empty string, found {model!r}")
+        if type(limit) is not int or limit <= 0:
+            raise ConfigError(f"[{section}] {model} must be a whole number greater than 0, found {limit!r}")
+        limits[model] = limit
+    return limits
+
+
+TIER_KEYS = ("tier_0", "tier_1", "tier_2", "tier_3_wide")
+
+
+def _gemini_tiers(raw: dict[str, Any], section: str, limits: dict[str, int]) -> dict[str, tuple[str, ...]]:
+    section_val = raw.get(section)
+    if not isinstance(section_val, dict):
+        raise ConfigError(f"[{section}] is missing")
+    tiers: dict[str, tuple[str, ...]] = {}
+    seen: dict[str, str] = {}
+    for tier in TIER_KEYS:
+        if tier not in section_val:
+            raise ConfigError(f"[{section}] {tier} is missing")
+        models = _model_list(raw, section, tier, limits)
+        for model in models:
+            if model in seen:
+                raise ConfigError(f"[{section}] model {model!r} is duplicated in {seen[model]} and {tier}")
+            seen[model] = tier
+        tiers[tier] = models
+    return tiers
+
+
 def parse_settings(raw: dict[str, Any]) -> Settings:
     """Check parsed TOML and return the settings; raises ConfigError naming the bad value."""
+    model_limits = _model_limits(raw, "gemini_model_limits")
+    tiers = _gemini_tiers(raw, "gemini_tiers", model_limits)
+    peak_start = _in_range(raw, "gemini_routing", "peak_start_hour", int, 0, 23, low_inclusive=True)
+    peak_end = _in_range(raw, "gemini_routing", "peak_end_hour", int, 0, 23, low_inclusive=True)
+    if peak_start == peak_end:
+        raise ConfigError("[gemini_routing] peak_start_hour and peak_end_hour must differ")
+    core_start = _in_range(raw, "gemini_routing", "core_peak_start_hour", int, 0, 23, low_inclusive=True)
+    core_end = _in_range(raw, "gemini_routing", "core_peak_end_hour", int, 0, 23, low_inclusive=True)
+    if core_start == core_end:
+        raise ConfigError("[gemini_routing] core_peak_start_hour and core_peak_end_hour must differ")
+    if peak_start < peak_end and not (peak_start <= core_start < core_end <= peak_end):
+        raise ConfigError("[gemini_routing] core_peak hours must fall inside [peak_start_hour, peak_end_hour]")
+    cadence = _value(raw, "gemini_routing", "cadence_minutes", int)
+    if cadence not in (5, 10, 15, 20, 30, 60):
+        raise ConfigError(f"[gemini_routing] cadence_minutes must divide 60 evenly (5, 10, 15, 20, 30, 60), found {cadence!r}")
     return Settings(
         data_dir=_value(raw, "paths", "data_dir", str),
         exchange_id=_value(raw, "market", "exchange_id", str),
@@ -109,6 +195,15 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         analysis_max_age_seconds=_in_range(raw, "operator", "analysis_max_age_seconds", int, 0),
         account_balance_usdt=_in_range(raw, "operator", "account_balance_usdt", float, 0),
         risk_per_trade_percent=_in_range(raw, "operator", "risk_per_trade_percent", float, 0, 100),
+        gemini_tiers=tiers,
+        peak_timezone=_timezone(raw, "gemini_routing", "peak_timezone"),
+        core_peak_start_hour=core_start,
+        core_peak_end_hour=core_end,
+        peak_start_hour=peak_start,
+        peak_end_hour=peak_end,
+        cadence_minutes=cadence,
+        quota_reset_timezone=_timezone(raw, "gemini_routing", "quota_reset_timezone"),
+        gemini_model_limits=model_limits,
     )
 
 
@@ -150,6 +245,7 @@ LOGS_DIR = DATA_DIR / "logs"
 ERROR_LOG = DATA_DIR / "error.log"
 # One run at a time per data folder (see storage.run_lock). Never delete it to "unstick" a run.
 LOCK_FILE = DATA_DIR / "run.lock"
+QUOTA_STATE_FILE = DATA_DIR / "quota_state.json"
 # Inputs for the `mock` command: part of the project, not data.
 MOCK_DIR = PROJECT_ROOT / "mock_json"
 
@@ -191,6 +287,17 @@ MIN_STOP_ATR = _settings.min_stop_atr
 ANALYSIS_MAX_AGE_SECONDS = _settings.analysis_max_age_seconds
 ACCOUNT_BALANCE_USDT = _settings.account_balance_usdt
 RISK_PER_TRADE_PERCENT = _settings.risk_per_trade_percent
+
+# [gemini_tiers], [gemini_routing] & [gemini_model_limits]
+GEMINI_TIERS = _settings.gemini_tiers
+PEAK_TIMEZONE = _settings.peak_timezone
+CORE_PEAK_START_HOUR = _settings.core_peak_start_hour
+CORE_PEAK_END_HOUR = _settings.core_peak_end_hour
+PEAK_START_HOUR = _settings.peak_start_hour
+PEAK_END_HOUR = _settings.peak_end_hour
+CADENCE_MINUTES = _settings.cadence_minutes
+QUOTA_RESET_TIMEZONE = _settings.quota_reset_timezone
+GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 
 # Record versions (AGENTS.md §6), written into every record. Kept in code, not config.toml,
 # because they describe the code and settings together.

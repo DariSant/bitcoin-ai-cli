@@ -3,17 +3,30 @@
 import logging
 import time
 from collections.abc import Callable
-from typing import TypeVar
+from datetime import datetime, timezone
+from typing import Any, TypeVar
 
 import ccxt
+import httpx
 import pandas as pd
 
 from btc_cli import config
 
 T = TypeVar("T")
 
+BINANCE_FAPI_BASE = "https://fapi.binance.com"
+OKX_PUBLIC_BASE = "https://www.okx.com"
+TIMEFRAME_MS: dict[str, int] = {
+    "1m": 60_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "1h": 3_600_000,
+    "4h": 14_400_000,
+}
+
 # One exchange object per process: ccxt downloads the market list once per object.
 _exchange: ccxt.Exchange | None = None
+_futures_exchanges: dict[str, ccxt.Exchange] = {}
 # Patched by the tests so retries don't really wait.
 _sleep = time.sleep
 
@@ -81,3 +94,172 @@ def fetch_resolution_candles(symbol: str) -> list[list]:
     """
     exchange = create_exchange()
     return with_retries(lambda: exchange.fetch_ohlcv(symbol, timeframe="15m", limit=config.RESOLUTION_CANDLES), "15m candles to check open trades")
+
+
+# --- v2 USDT-M Futures & Closed-Candle Helpers ---
+
+
+def filter_closed_candles(df: pd.DataFrame, timeframe: str, now_ms: int | None = None) -> pd.DataFrame:
+    """Drop the still-forming last candle (`open_time + timeframe > now`), preventing indicator repaint."""
+    if timeframe not in TIMEFRAME_MS:
+        raise ValueError(f"Unsupported timeframe: {timeframe!r}")
+    if df.empty:
+        return df.copy()
+    cutoff_ms = int(datetime.now(timezone.utc).timestamp() * 1000) if now_ms is None else now_ms
+    tf_ms = TIMEFRAME_MS[timeframe]
+    return df[df["timestamp"].astype("int64") + tf_ms <= cutoff_ms].reset_index(drop=True)
+
+
+def create_futures_exchange(exchange_id: str = "binanceusdm") -> ccxt.Exchange:
+    """Cached public ccxt futures client for `exchange_id` with configured timeout and rate limit."""
+    if exchange_id not in _futures_exchanges:
+        _futures_exchanges[exchange_id] = getattr(ccxt, exchange_id)(
+            {"timeout": config.EXCHANGE_TIMEOUT_SECONDS * 1000, "enableRateLimit": True}
+        )
+    return _futures_exchanges[exchange_id]
+
+
+def fetch_futures_ohlcv(
+    symbol: str = "BTC/USDT:USDT",
+    timeframe: str = "15m",
+    limit: int = 500,
+    exchange_id: str = "binanceusdm",
+    now_ms: int | None = None,
+) -> pd.DataFrame:
+    """Fetch perpetual futures OHLCV and keep closed candles only."""
+    exchange = create_futures_exchange(exchange_id)
+    ohlcv = with_retries(
+        lambda: exchange.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit),
+        f"{exchange_id} {timeframe} futures candles",
+    )
+    if not ohlcv:
+        raise MarketDataError(f"No futures OHLCV data returned for {symbol} ({timeframe}).")
+    df = pd.DataFrame(ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"])
+    return filter_closed_candles(df, timeframe, now_ms=now_ms)
+
+
+def fetch_futures_ticker_price(symbol: str = "BTC/USDT:USDT", exchange_id: str = "binanceusdm") -> float:
+    """Latest perpetual futures trade price."""
+    exchange = create_futures_exchange(exchange_id)
+    ticker = with_retries(lambda: exchange.fetch_ticker(symbol), f"{exchange_id} {symbol} ticker")
+    last = ticker.get("last")
+    if last is None:
+        raise MarketDataError(f"Ticker missing 'last' price for {symbol}.")
+    return float(last)
+
+
+def _fetch_http_json_with_retries(
+    url: str,
+    params: dict[str, Any],
+    what: str,
+    client: httpx.Client | None = None,
+) -> Any:
+    """Public GET JSON with EXCHANGE_TIMEOUT_SECONDS and temporary error retries."""
+    attempts = config.EXCHANGE_MAX_ATTEMPTS
+    owns_client = client is None
+    http_client = client or httpx.Client(headers={"User-Agent": "bitcoin-ai-cli/0.2"})
+    try:
+        for attempt in range(1, attempts + 1):
+            try:
+                resp = http_client.get(url, params=params, timeout=config.EXCHANGE_TIMEOUT_SECONDS)
+                resp.raise_for_status()
+                return resp.json()
+            except httpx.TransportError as e:
+                if attempt == attempts:
+                    raise MarketDataError(f"Network error fetching {what} after {attempts} attempts: {e}") from e
+                wait = 2.0 ** attempt
+                logging.warning(f"Network error fetching {what} ({type(e).__name__}); retry {attempt + 1} of {attempts} in {wait:.0f}s")
+                _sleep(wait)
+            except httpx.HTTPStatusError as e:
+                code = e.response.status_code
+                if code >= 500 or code == 429:
+                    if attempt == attempts:
+                        raise MarketDataError(f"HTTP {code} fetching {what} after {attempts} attempts") from e
+                    wait = 2.0 ** attempt
+                    logging.warning(f"HTTP {code} fetching {what}; retry {attempt + 1} of {attempts} in {wait:.0f}s")
+                    _sleep(wait)
+                else:
+                    raise MarketDataError(f"HTTP {code} fetching {what}") from e
+        raise AssertionError("unreachable")
+    finally:
+        if owns_client:
+            http_client.close()
+
+
+def fetch_binance_futures_series(
+    path: str,
+    symbol_id: str = "BTCUSDT",
+    period: str = "15m",
+    limit: int = 500,
+    client: httpx.Client | None = None,
+) -> pd.DataFrame:
+    """Fetch a public Binance USDT-M `/futures/data/*` time series into a DataFrame."""
+    rows = _fetch_http_json_with_retries(
+        f"{BINANCE_FAPI_BASE}{path}",
+        {"symbol": symbol_id, "period": period, "limit": limit},
+        f"Binance {path} [{period}]",
+        client=client,
+    )
+    return pd.DataFrame(rows) if rows else pd.DataFrame()
+
+
+def fetch_okx_liquidation_fallback(
+    ccy: str = "BTC",
+    timeframe: str = "15m",
+    client: httpx.Client | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Public OKX SWAP backup endpoints (supports `5m` and `1H`, aggregatable to 15m/4h)."""
+    okx_period = "5m" if timeframe == "15m" else "1H"
+    oi_payload = _fetch_http_json_with_retries(
+        f"{OKX_PUBLIC_BASE}/api/v5/rubik/stat/contracts/open-interest-volume",
+        {"ccy": ccy, "period": okx_period},
+        f"OKX open-interest-volume [{okx_period}]",
+        client=client,
+    )
+    ls_payload = _fetch_http_json_with_retries(
+        f"{OKX_PUBLIC_BASE}/api/v5/rubik/stat/contracts/long-short-account-ratio",
+        {"ccy": ccy, "period": okx_period},
+        f"OKX long-short-account-ratio [{okx_period}]",
+        client=client,
+    )
+    oi_rows = [
+        {"timestamp": int(r[0]), "sumOpenInterest": float(r[1]), "sumOpenInterestValue": float(r[2])}
+        for r in oi_payload.get("data", [])
+        if len(r) >= 3
+    ]
+    ls_rows = [
+        {"timestamp": int(r[0]), "longShortRatio": float(r[1])}
+        for r in ls_payload.get("data", [])
+        if len(r) >= 2
+    ]
+    return {
+        "open_interest": pd.DataFrame(oi_rows).sort_values("timestamp").reset_index(drop=True) if oi_rows else pd.DataFrame(),
+        "long_short": pd.DataFrame(ls_rows).sort_values("timestamp").reset_index(drop=True) if ls_rows else pd.DataFrame(),
+    }
+
+
+def fetch_liquidation_inputs(
+    symbol: str = "BTC/USDT:USDT",
+    timeframe: str = "15m",
+    limit: int | None = None,
+    client: httpx.Client | None = None,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    """Fetch closed futures OHLCV + OI + top L/S + taker ratio + funding rate for liquidation modeling."""
+    bar_limit = limit if limit is not None else (500 if timeframe == "15m" else 180)
+    symbol_id = symbol.split(":")[0].replace("/", "")
+    df_ohlcv = fetch_futures_ohlcv(symbol=symbol, timeframe=timeframe, limit=bar_limit, now_ms=now_ms)
+    df_oi = fetch_binance_futures_series("/futures/data/openInterestHist", symbol_id=symbol_id, period=timeframe, limit=bar_limit, client=client)
+    df_top_ls = fetch_binance_futures_series("/futures/data/topLongShortPositionRatio", symbol_id=symbol_id, period=timeframe, limit=bar_limit, client=client)
+    df_taker = fetch_binance_futures_series("/futures/data/takerlongshortRatio", symbol_id=symbol_id, period=timeframe, limit=bar_limit, client=client)
+
+    exchange = create_futures_exchange("binanceusdm")
+    funding = with_retries(lambda: exchange.fetch_funding_rate(symbol), f"binanceusdm {symbol} funding rate")
+    funding_rate = float(funding.get("fundingRate") or 0.0)
+    return {
+        "ohlcv": df_ohlcv,
+        "oi": df_oi,
+        "top_ls": df_top_ls,
+        "taker": df_taker,
+        "funding_rate": funding_rate,
+    }

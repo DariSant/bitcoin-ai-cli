@@ -2,6 +2,7 @@
 
 import json
 import logging
+import pathlib
 import re
 import time
 import typing
@@ -41,6 +42,20 @@ class Agent3ManagerSchema(typing.TypedDict):
     confluence_matrix: str
     risk_vector: str
     final_verdict: typing.Literal["GO LONG", "GO SHORT", "SIT ON HANDS"]
+
+
+class LiquidationSchema(typing.TypedDict):
+    general_analysis: str
+    nearest_15m_nodes: str
+    nearest_4h_nodes: str
+    crowding_and_squeeze: str
+    bias: typing.Literal["STRONGLY_BULLISH", "BULLISH", "NEUTRAL", "BEARISH", "STRONGLY_BEARISH"]
+
+
+# Role-based aliases used by the v2 3-subagent Orchestrator pipeline.
+TechnicalSchema = Agent1TechSchema
+VolumeSchema = Agent2VolumeSchema
+OrchestratorSchema = Agent3ManagerSchema
 
 
 # --- Reply validation ---
@@ -265,6 +280,73 @@ def build_vol_payload(data_4h: dict, data_15m: dict) -> str:
     }, indent=2)
 
 
+def build_liquidation_payload(map_15m: dict, map_4h: dict) -> str:
+    """JSON market data for the Liquidation Heatmap Observer."""
+    return json.dumps({
+        "15m_Liquidation_Map": map_15m,
+        "4h_Liquidation_Map": map_4h,
+    }, indent=2)
+
+
+# --- Runtime Skill Loader (.agents/skills/*/SKILL.md) ---
+
+_FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n?", re.DOTALL)
+
+
+def load_skill_prompt(skill_name: str) -> str:
+    """Load runtime instructions for `skill_name` from `.agents/skills/<skill_name>/SKILL.md`."""
+    path = pathlib.Path(config.PROJECT_ROOT) / ".agents" / "skills" / skill_name / "SKILL.md"
+    if not path.is_file():
+        raise FileNotFoundError(f"Runtime skill file not found: {path}")
+    text = path.read_text(encoding="utf-8")
+    body = _FRONTMATTER_RE.sub("", text, count=1).strip()
+    if not body:
+        raise ValueError(f"Runtime skill file has empty instructions: {path}")
+    return body
+
+
+def build_skill_technical_prompt(tech_payload: str) -> str:
+    """Skill-driven prompt for the Technical Analyst subagent."""
+    return f"{load_skill_prompt('technical-analyst')}\n\n--- MARKET DATA ---\n{tech_payload}\n"
+
+
+def build_skill_volume_prompt(vol_payload: str) -> str:
+    """Skill-driven prompt for the Volume & Liquidity Analyst subagent."""
+    return f"{load_skill_prompt('volume-liquidity')}\n\n--- MARKET DATA ---\n{vol_payload}\n"
+
+
+def build_skill_liquidation_prompt(liq_payload: str) -> str:
+    """Skill-driven prompt for the Liquidation Heatmap Observer subagent (15m & 4h)."""
+    return f"{load_skill_prompt('liquidation-heatmap-observer')}\n\n--- LIQUIDATION MAP DATA ---\n{liq_payload}\n"
+
+
+def build_skill_orchestrator_prompt(
+    strategy: str,
+    tech_report: dict,
+    vol_report: dict,
+    liq_report: dict,
+    current_price: float,
+) -> str:
+    """Skill-driven prompt for Defensive or Greedy Orchestrator synthesizing all 3 subagents."""
+    if strategy == "defensive":
+        skill_name = "orchestrator-defensive"
+    elif strategy == "greedy":
+        skill_name = "orchestrator-greedy"
+    else:
+        raise ValueError(f"Unknown orchestrator strategy: {strategy!r}")
+
+    instructions = load_skill_prompt(skill_name)
+    return (
+        f"{instructions}\n\n"
+        f"--- SUB-AGENT REPORTS ---\n"
+        f"Technical Analyst Report:\n{json.dumps(tech_report, indent=2)}\n\n"
+        f"Volume & Liquidity Report:\n{json.dumps(vol_report, indent=2)}\n\n"
+        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n\n"
+        f"--- CURRENT 15m MARKET DATA (For Context) ---\n"
+        f"Price: ${current_price}\n"
+    )
+
+
 # --- Prompts (strategy-frozen text: any edit needs approval and a strategy_version bump) ---
 
 def build_technical_prompt(tech_payload: str) -> str:
@@ -404,14 +486,26 @@ Price: ${data_15m.get('price', 0)}
 # Stable text models only: "-latest" aliases, previews and codenames never match, because Google can
 # change the model behind them without a config change (AGENTS.md §2.4).
 _STABLE_MODEL = re.compile(r"^gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)$")
+# Bypass image generation, translation, transcription, TTS, live audio, embedding, robotics, and non-text models.
+_NON_TEXT_MODEL_RE = re.compile(
+    r"(?:^|-)(?:image|imagen|nano-banana|tts|audio|live|transcribe|translate|embedding|robotics|computer-use|lyria|genie|veo|deep-research|omni|gemma)(?:-|$)",
+    re.IGNORECASE,
+)
+
+
+def is_text_generation_model(name: str) -> bool:
+    """True for Gemini text-out models; filters out image, translation, TTS, audio, embedding, and tool models."""
+    return name.lower().startswith("gemini-") and not _NON_TEXT_MODEL_RE.search(name)
 
 
 def list_generate_models(client: genai.Client) -> list[str]:
-    """Names of the models this key may call generateContent on (one listing call, no generation)."""
+    """Names of text-generation Gemini models this key may call generateContent on (one listing call, no generation)."""
     names = []
     for model in client.models.list():
         if "generateContent" in (model.supported_actions or []):
-            names.append(model.name.removeprefix("models/"))
+            short_name = model.name.removeprefix("models/")
+            if is_text_generation_model(short_name):
+                names.append(short_name)
     return sorted(names)
 
 

@@ -11,6 +11,13 @@ from btc_cli import agents, config, pipeline
 from tests.conftest import FALLBACK_MODEL, PRIMARY_MODEL
 
 
+ALL_TIER_MODELS = tuple(
+    model
+    for tier in ("tier_0", "tier_1", "tier_2", "tier_3_wide")
+    for model in config.GEMINI_TIERS[tier]
+)
+
+
 def listed(*names: str, action: str = "generateContent") -> list[SimpleNamespace]:
     return [SimpleNamespace(name=f"models/{name}", supported_actions=[action]) for name in names]
 
@@ -28,7 +35,7 @@ def served(gemini):
 # --- The command ---
 
 def test_both_models_served_and_recent_limits_is_ok_without_any_ai_call(run_cli, gemini, served):
-    served(PRIMARY_MODEL, FALLBACK_MODEL)
+    served(*ALL_TIER_MODELS)
 
     out = run_cli("check-setup")
 
@@ -40,13 +47,14 @@ def test_both_models_served_and_recent_limits_is_ok_without_any_ai_call(run_cli,
 
 
 def test_a_configured_model_that_is_gone_fails_the_check_and_is_logged(run_cli, served, caplog):
-    served(PRIMARY_MODEL)
+    served(*(m for m in ALL_TIER_MODELS if m != FALLBACK_MODEL))
 
     with caplog.at_level(logging.ERROR):
         out = run_cli("check-setup")
 
     assert out.exit_code == 1, out.output
     assert f"The fallback model {FALLBACK_MODEL} is no longer served" in out.output
+    assert "Wide-fallback tier_3_wide model" in out.output
     assert "Setup OK." not in out.output
     assert "no longer served" in caplog.text
 
@@ -54,7 +62,7 @@ def test_a_configured_model_that_is_gone_fails_the_check_and_is_logged(run_cli, 
 def test_newer_stable_models_are_reported_as_candidates_but_dont_fail(run_cli, served, monkeypatch):
     monkeypatch.setattr(config, "PRIMARY_MODEL", "gemini-3.5-flash-lite")
     monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-3.1-flash-lite")
-    served("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.9-flash-lite", "gemini-flash-lite-latest", "gemini-4.0-flash-lite-preview")
+    served(*ALL_TIER_MODELS, "gemini-3.9-flash-lite", "gemini-flash-lite-latest", "gemini-4.0-flash-lite-preview")
 
     out = run_cli("check-setup")
 
@@ -65,7 +73,7 @@ def test_newer_stable_models_are_reported_as_candidates_but_dont_fail(run_cli, s
 
 
 def test_stale_quota_numbers_give_a_warning(run_cli, served, monkeypatch):
-    served(PRIMARY_MODEL, FALLBACK_MODEL)
+    served(*ALL_TIER_MODELS)
     monkeypatch.setattr(config, "LIMITS_CHECKED_ON", date(2020, 1, 1))
 
     out = run_cli("check-setup")
@@ -73,6 +81,26 @@ def test_stale_quota_numbers_give_a_warning(run_cli, served, monkeypatch):
     assert out.exit_code == 0, out.output
     assert "The quota numbers were checked" in out.output
     assert "AI Studio" in out.output
+
+
+def test_missing_upper_tier_model_warns_without_failing_when_wide_fallback_is_up(run_cli, served):
+    served(*(m for m in ALL_TIER_MODELS if m != "gemini-4-hydrogen"))
+
+    out = run_cli("check-setup")
+
+    assert out.exit_code == 0, out.output
+    assert "tier_0 model gemini-4-hydrogen is no longer served" in out.output
+    assert "Setup OK." in out.output
+
+
+def test_unassigned_new_text_model_is_surfaced_as_warning(run_cli, served):
+    served(*ALL_TIER_MODELS, "gemini-4.1-flash", "gemini-2.5-flash-preview-image")
+
+    out = run_cli("check-setup")
+
+    assert out.exit_code == 0, out.output
+    assert "Unassigned Gemini text models available: gemini-4.1-flash." in out.output
+    assert "preview-image" not in out.output
 
 
 def test_a_missing_api_key_fails(run_cli, monkeypatch):
@@ -101,6 +129,28 @@ def test_models_that_cannot_generate_are_not_counted_as_served(gemini, served):
     gemini.models.list = lambda: listed(PRIMARY_MODEL) + listed(FALLBACK_MODEL, action="embedContent")
 
     assert agents.list_generate_models(gemini) == [PRIMARY_MODEL]
+
+
+def test_non_text_image_translation_and_tts_models_are_bypassed(gemini):
+    gemini.models.list = lambda: listed(
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-preview-image",
+        "nano-banana-2",
+        "gemini-3.5-live-translate",
+        "gemini-3.8-flash-tts",
+        "gemini-3.5-transcribe",
+        "gemini-embedding-2",
+        "gemini-2.5-flash-native-audio-dialog",
+        "gemma-4-31b-it",
+    )
+
+    assert agents.list_generate_models(gemini) == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+    ]
 
 
 # --- Pure helpers ---

@@ -14,3 +14,14 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Write `research/liquidation_heatmap_study.py` (public Binance `binanceusdm` + `/futures/data/*` + OKX backup; 0 Gemini calls).
 - [x] Run `uv run research/liquidation_heatmap_study.py` and verify `research/results/liquidation_heatmap_2026-12-03.md` reports `15m` & `4h` unswept clusters.
 - [x] Run Phase 0/1 verification gates (`uv run pytest`, `mock_long.json`, `mock_short.json`, skill/link checks, `git status`).
+- [x] Commit Phase 0 + Phase 1 (`9a57ded`) on `refactor/v2-autonomous-agents`.
+
+## Phase 2 — Futures Data, Pure Liquidation Engine, Quota Router & Skill Loader
+
+- [x] Add `[gemini_routing]` & `[gemini_model_limits]` to `config.toml` / `btc_cli/config.py`, isolate `QUOTA_STATE_FILE` in `tests/conftest.py`, and test validation in `tests/test_config.py`.
+- [x] Create pure `btc_cli/liquidation.py` (`tests/test_architecture.py` `PURE_MODULES`) + `tests/test_liquidation.py`.
+- [x] Create deterministic `btc_cli/quota_router.py` (4-tier Daily Organizational Chart built at `America/Los_Angeles` reset, `12:00–22:00 Europe/Paris` peak allocation for Orchestrator + Subagents, `tier_3_wide` fallback) + `tests/test_quota_router.py`.
+- [x] Update `check-setup` in `btc_cli/pipeline.py` to validate all 4 tiers (`tier_0`..`tier_3_wide`) and warn on unassigned text models.
+- [x] Add futures & closed-candle helpers to `btc_cli/data.py` + `tests/test_data.py`.
+- [x] Add non-text model filter, runtime skill loader, `LiquidationSchema`, and 3-subagent Orchestrator prompt builder to `btc_cli/agents.py` + tests in `tests/test_agents.py` & `tests/test_check_setup.py`.
+- [x] Run Phase 2 verification gates (`uv run pytest`, `TZ=EST5`, `mock_long.json`, `mock_short.json`, `git status`).

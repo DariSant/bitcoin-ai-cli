@@ -166,3 +166,53 @@ def test_a_bias_outside_the_schema_is_rejected_for_agent_1():
     reply = {"general_analysis": "a", "trend_state": "t", "momentum_divergence": "m", "key_level_interaction": "k", "bias": "VERY_BULLISH"}
     with pytest.raises(agents.InvalidReplyError, match="bias"):
         agents.parse_reply(json.dumps(reply), agents.Agent1TechSchema, "agent_1_technical")
+
+
+# --- Skill loader & LiquidationSchema ---
+
+
+def test_load_skill_prompt_strips_frontmatter_for_all_trading_skills():
+    for name in ("technical-analyst", "volume-liquidity", "liquidation-heatmap-observer", "orchestrator-defensive", "orchestrator-greedy"):
+        prompt = agents.load_skill_prompt(name)
+        assert prompt
+        assert not prompt.startswith("---")
+
+
+def test_load_skill_prompt_raises_when_missing():
+    with pytest.raises(FileNotFoundError):
+        agents.load_skill_prompt("nonexistent-skill")
+
+
+def test_skill_volume_prompt_uses_real_data_keys():
+    prompt = agents.build_skill_volume_prompt('{"4H_Timeframe": {"va_status": "INSIDE_VALUE", "dist_poc_percent": 0.5}}')
+    assert "va_status" in prompt
+    assert "dist_poc_percent" in prompt
+    assert "price_to_va_status" not in prompt
+    assert "distance_to_poc_percent" not in prompt
+
+
+def test_skill_orchestrator_prompt_includes_all_three_subagent_reports():
+    tech = {"bias": "BULLISH"}
+    vol = {"bias": "BULLISH"}
+    liq = {"bias": "BULLISH", "nearest_15m_nodes": "ABOVE: 55000"}
+    for strategy in ("defensive", "greedy"):
+        prompt = agents.build_skill_orchestrator_prompt(strategy, tech, vol, liq, 53000.0)
+        assert "Technical Analyst Report:" in prompt
+        assert "Volume & Liquidity Report:" in prompt
+        assert "Liquidation Heatmap Observer Report:" in prompt
+        assert "Price: $53000.0" in prompt
+
+
+def test_liquidation_schema_validation():
+    valid = {
+        "general_analysis": "Dense short pool above.",
+        "nearest_15m_nodes": "ABOVE: $55,349 (+4.2%) | BELOW: $52,655 (-0.9%) | IMBALANCE: UPSIDE_POOL",
+        "nearest_4h_nodes": "ABOVE: $55,239 (+4.0%) | BELOW: $50,633 (-4.7%) | IMBALANCE: UPSIDE_POOL",
+        "crowding_and_squeeze": "CROWDING: CROWDED_SHORTS | FUNDING: +0.0036% | RISK: SQUEEZE_RISK",
+        "bias": "BULLISH",
+    }
+    assert agents.parse_reply(json.dumps(valid), agents.LiquidationSchema, "liquidation_observer") == valid
+
+    invalid = {**valid, "bias": "WRONG"}
+    with pytest.raises(agents.InvalidReplyError, match="bias"):
+        agents.parse_reply(json.dumps(invalid), agents.LiquidationSchema, "liquidation_observer")

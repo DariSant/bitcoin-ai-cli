@@ -1,6 +1,8 @@
 """Market data access: one exchange object, a timeout, and retries for temporary errors only (AGENTS.md §5)."""
 
 import ccxt
+import httpx
+import pandas as pd
 import pytest
 
 from btc_cli import config, data
@@ -86,3 +88,51 @@ def test_an_outage_on_one_strategy_does_not_stop_the_other(run_cli, exchange, tm
     assert out.exit_code == 1
     assert "Could not fetch market data to check the open DEFENSIVE trade" in out.output
     assert "No recent analysis found for GREEDY strategy." in out.output
+
+
+# --- v2 Futures & Closed-Candle Helpers ---
+
+
+def test_filter_closed_candles_drops_only_forming_bar():
+    tf_ms = data.TIMEFRAME_MS["15m"]
+    df = pd.DataFrame(
+        [
+            [1_000_000_000_000, 100.0, 105.0, 99.0, 102.0, 10.0],
+            [1_000_000_000_000 + tf_ms, 102.0, 106.0, 101.0, 104.0, 12.0],
+            [1_000_000_000_000 + 2 * tf_ms, 104.0, 108.0, 103.0, 107.0, 5.0],
+        ],
+        columns=["timestamp", "open", "high", "low", "close", "volume"],
+    )
+    # Now is 100 ms past the 3rd bar's open -> 1st and 2nd are closed, 3rd is still forming
+    now_ms = 1_000_000_000_000 + 2 * tf_ms + 100
+    closed = data.filter_closed_candles(df, "15m", now_ms=now_ms)
+    assert len(closed) == 2
+    assert closed["timestamp"].tolist() == [1_000_000_000_000, 1_000_000_000_000 + tf_ms]
+
+
+def test_fetch_futures_ohlcv_and_liquidation_inputs_offline(exchange):
+    tf_ms = data.TIMEFRAME_MS["15m"]
+    t0 = 1_700_000_000_000
+    exchange.candles["15m"] = [
+        [t0, 50000.0, 50100.0, 49900.0, 50050.0, 100.0],
+        [t0 + tf_ms, 50050.0, 50200.0, 50000.0, 50150.0, 20.0],
+    ]
+    exchange.fetch_funding_rate = lambda symbol: {"fundingRate": 0.0001}
+
+    def fake_handler(request: httpx.Request) -> httpx.Response:
+        if "openInterestHist" in request.url.path:
+            return httpx.Response(200, json=[{"timestamp": t0, "sumOpenInterest": "1000", "sumOpenInterestValue": "50000000"}])
+        if "topLongShortPositionRatio" in request.url.path:
+            return httpx.Response(200, json=[{"timestamp": t0, "longShortRatio": "1.5"}])
+        if "takerlongshortRatio" in request.url.path:
+            return httpx.Response(200, json=[{"timestamp": t0, "buySellRatio": "1.2"}])
+        return httpx.Response(404, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(fake_handler))
+    result = data.fetch_liquidation_inputs("BTC/USDT:USDT", "15m", limit=2, client=client, now_ms=t0 + tf_ms + 5_000)
+
+    assert len(result["ohlcv"]) == 1  # forming bar dropped
+    assert result["funding_rate"] == pytest.approx(0.0001)
+    assert float(result["oi"].iloc[0]["sumOpenInterestValue"]) == 50_000_000.0
+    assert float(result["top_ls"].iloc[0]["longShortRatio"]) == 1.5
+    assert float(result["taker"].iloc[0]["buySellRatio"]) == 1.2

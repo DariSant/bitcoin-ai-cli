@@ -43,17 +43,19 @@ Master roadmap covering the v2 restructure (`.agents/`, skill-driven prompts, 3-
 
 ---
 
-## Phase 2 — Futures Data, Pure Liquidation Engine & Skill Loader
+## Phase 2 — Futures Data, Pure Liquidation Engine, Quota Router & Skill Loader
 
-**Goal:** Upgrade the market-data layer to USDT-M perpetual futures, build the pure Python liquidation cluster module, and load all agent prompts dynamically from `.agents/skills/*/SKILL.md`.
+**Goal:** Upgrade the market-data layer to USDT-M perpetual futures, build the pure Python liquidation cluster module, add the deterministic Peak-Hours Quota & Model Coordinator, and load all agent prompts dynamically from `.agents/skills/*/SKILL.md`.
 
 - **Files Touched:**
-  - `btc_cli/config.py`, `config.toml`: `exchange_id = "binanceusdm"`, `market_type = "future"`, `symbol = "BTC/USDT:USDT"`, `analysis_candles = 1000` (for EMA 144 warm-up), OKX backup config, liquidation leverage tiers & bin settings.
-  - `btc_cli/data.py`: switch to `binanceusdm` (with OKX fallback), **closed-candle filtering** (drop unfinished last candle), live price ticker (`fetch_ticker`), and public futures OI / L/S / taker fetchers with `with_retries`.
+  - `btc_cli/config.py`, `config.toml`: add non-frozen `[gemini_tiers]` (`tier_0`, `tier_1`, `tier_2`, `tier_3_wide`), `[gemini_routing]` (`14:00–19:00` core peak / `12:00–22:00` outer peak `Europe/Paris`, `America/Los_Angeles` reset, 30m cadence), and `[gemini_model_limits]`; expose `QUOTA_STATE_FILE`.
+  - `btc_cli/quota_router.py` *(new deterministic module)*: single-account 4-tier `QuotaCoordinator` building a 48-slot Daily Organizational Chart at each Pacific midnight reset (`tier_0` `gemini-4-hydrogen` → core peak Orchestrator, `tier_1` `gemini-3.8-flash` → outer peak Orchestrator, `tier_2` `3.6-flash`/`3-flash`/`2.5-flash` → peak Subagents, `tier_3_wide` `3.5-flash-lite`/`3.1-flash-lite` → off-peak & universal fallback) with automatic downward cascade and alerts on model changes/exhaustion.
+  - `btc_cli/pipeline.py` (`check-setup`) & `btc_cli/agents.py` (`list_generate_models`): bypass image/translation/TTS/audio/embedding/robotics models, check all 4 tiers, and surface newly available unassigned text models.
+  - `btc_cli/data.py`: add USDT-M perpetual futures helpers (`binanceusdm`, `BTC/USDT:USDT`, OKX backup), **closed-candle filtering** (drop unfinished last candle), live price ticker (`fetch_ticker`), and public futures OI / L/S / taker fetchers with `with_retries` (keeping legacy spot functions intact until Phase 3).
   - `btc_cli/liquidation.py` *(new pure module)*: takes closed OHLCV + OI/ratios for `15m` and `4h`; outputs closest unswept liquidation nodes above (short liquidations) and below (long liquidations) price, distance %, cluster strength, dominant leverage tier, and crowding bias. Must pass `tests/test_architecture.py` (pure: no network, disk, or printing).
-  - `btc_cli/agents.py`: load system/role instructions from `.agents/skills/<name>/SKILL.md` at runtime; add `LiquidationObserverSchema`; rename `Agent3ManagerSchema` → `OrchestratorSchema`; fix prompt field mismatches (`va_status`, `dist_poc_percent`); pass all 3 subagent reports to Defensive/Greedy Orchestrator prompts.
-  - `tests/`: add unit tests for `liquidation.py`, closed-candle filtering, futures fetchers, and skill loading.
-- **Gate:** `uv run pytest` passes offline; `tests/test_architecture.py` verifies `liquidation.py` is pure.
+  - `btc_cli/agents.py`: filter non-text/image/translation/TTS/audio/live/embedding/robotics models out of `list_generate_models`; load system/role instructions from `.agents/skills/<name>/SKILL.md` at runtime; add `LiquidationSchema` and aliases (`TechnicalSchema`, `VolumeSchema`, `OrchestratorSchema`); fix prompt field mismatches (`va_status`, `dist_poc_percent`); add 3-subagent Orchestrator prompt builder.
+  - `tests/`: add unit tests for `liquidation.py`, `quota_router.py`, closed-candle filtering, futures fetchers, non-text model filtering, and skill loading; isolate `QUOTA_STATE_FILE` and `_futures_exchanges` in `tests/conftest.py`.
+- **Gate:** `uv run pytest` passes offline across timezones; `tests/test_architecture.py` verifies `liquidation.py` is pure; `mock_long.json` & `mock_short.json` succeed.
 
 ---
 

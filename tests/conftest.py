@@ -172,7 +172,7 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # --- Guard: the real dataset must not change while tests run (AGENTS.md §7) ---
 
-REAL_DATA = [REPO_ROOT / "output_alpha", REPO_ROOT / "output_beta", REPO_ROOT / "logs", REPO_ROOT / "error.log"]
+REAL_DATA = [REPO_ROOT / "output_alpha", REPO_ROOT / "output_beta", REPO_ROOT / "logs", REPO_ROOT / "error.log", REPO_ROOT / "quota_state.json"]
 
 
 def _real_data_state() -> dict[str, tuple[int, int]]:
@@ -223,10 +223,12 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
         return exchange
 
     monkeypatch.setattr(ccxt, "binance", make_exchange)
+    monkeypatch.setattr(ccxt, "binanceusdm", make_exchange)
     monkeypatch.setattr(genai, "Client", gemini.client_factory)
     monkeypatch.setattr(agents, "_sleep", gemini.sleeps.append)
     # A fresh exchange object per test (data caches one per process), and retries that don't wait.
     monkeypatch.setattr(data, "_exchange", None)
+    monkeypatch.setattr(data, "_futures_exchanges", {})
     monkeypatch.setattr(data, "_sleep", exchange.sleeps.append)
 
     _patch_app_modules(monkeypatch, "datetime", lambda v: v is real_datetime, _make_frozen_datetime(clock))
@@ -241,6 +243,7 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
     monkeypatch.setattr(config, "LOGS_DIR", tmp_path / "logs")
     monkeypatch.setattr(config, "ERROR_LOG", tmp_path / "error.log")
     monkeypatch.setattr(config, "MOCK_DIR", tmp_path / "mock_json")
+    monkeypatch.setattr(config, "QUOTA_STATE_FILE", tmp_path / "quota_state.json")
     # The run lock is not data: keep it out of tmp_path so the file listings in snapshots are unchanged.
     monkeypatch.setattr(config, "LOCK_FILE", tmp_path_factory.mktemp("lock") / "run.lock")
 

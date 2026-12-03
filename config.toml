@@ -58,3 +58,27 @@ analysis_max_age_seconds = 600 # operate ignores analyses older than this
 # Written into each operator payload for the record; the math does not use them yet.
 account_balance_usdt = 10000.0
 risk_per_trade_percent = 1.0
+
+[gemini_tiers]  # not frozen: single-account model tiers (best -> wide fallback)
+tier_0 = ["gemini-4-hydrogen"]                                      # absolute best (core peak Orchestrator)
+tier_1 = ["gemini-3.8-flash"]                                       # best Flash (outer peak Orchestrator)
+tier_2 = ["gemini-3.6-flash", "gemini-3-flash", "gemini-2.5-flash"] # good Flash (peak subagents / overflow)
+tier_3_wide = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]    # high-RPD wide fallback & off-peak
+
+[gemini_routing]  # not frozen: daily organizational chart built once at quota reset
+peak_timezone = "Europe/Paris"
+core_peak_start_hour = 14        # 14:00-19:00 Paris (US open / London-NY overlap)
+core_peak_end_hour = 19
+peak_start_hour = 12             # 12:00-22:00 Paris (full peak volume window)
+peak_end_hour = 22
+cadence_minutes = 30             # 48 cycle slots per 24h day
+quota_reset_timezone = "America/Los_Angeles"  # Google AI Studio daily reset (midnight PT)
+
+[gemini_model_limits]  # not frozen: daily RPD per text model (single free-tier project, AI Studio snapshot)
+"gemini-4-hydrogen" = 20
+"gemini-3.8-flash" = 20
+"gemini-3.6-flash" = 20
+"gemini-3-flash" = 20
+"gemini-2.5-flash" = 20
+"gemini-3.5-flash-lite" = 500
+"gemini-3.1-flash-lite" = 500

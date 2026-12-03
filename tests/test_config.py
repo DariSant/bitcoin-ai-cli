@@ -37,6 +37,9 @@ NOT_FROZEN = {
     "exchange_timeout_seconds", "exchange_max_attempts",
     "gemini_timeout_seconds", "gemini_max_attempts", "gemini_max_retry_wait_seconds",
     "primary_daily_limit", "fallback_daily_limit", "limits_checked_on", "limits_recheck_days",
+    "gemini_tiers", "peak_timezone", "core_peak_start_hour", "core_peak_end_hour",
+    "peak_start_hour", "peak_end_hour", "cadence_minutes", "quota_reset_timezone",
+    "gemini_model_limits",
 }
 
 
@@ -100,6 +103,15 @@ def test_an_int_is_accepted_where_a_float_is_expected():
         ("gemini_quota", "primary_daily_limit", 0, "greater than 0"),
         ("gemini_quota", "recheck_every_days", 0, "greater than 0"),
         ("gemini_quota", "limits_checked_on", "2026-11-23", "must be a date without quotes"),
+        ("gemini_routing", "peak_timezone", "Mars/Olympus", "not a valid timezone"),
+        ("gemini_routing", "quota_reset_timezone", "Invalid/Zone", "not a valid timezone"),
+        ("gemini_routing", "peak_start_hour", 24, "at most 23"),
+        ("gemini_routing", "peak_end_hour", -1, "at least 0"),
+        ("gemini_routing", "cadence_minutes", 7, "divide 60 evenly"),
+        ("gemini_tiers", "tier_0", [], "non-empty list"),
+        ("gemini_tiers", "tier_0", ["gemini-unknown-model"], "missing from \\[gemini_model_limits\\]"),
+        ("gemini_model_limits", "gemini-4-hydrogen", 0, "greater than 0"),
+        ("gemini_model_limits", "gemini-4-hydrogen", True, "greater than 0"),
     ],
 )
 def test_impossible_values_are_rejected_with_a_clear_message(section, key, value, message):
@@ -127,6 +139,31 @@ def test_a_missing_section_is_named():
     raw = raw_settings()
     del raw["operator"]
     with pytest.raises(config.ConfigError, match=r"\[operator\] risk_usd is missing"):
+        config.parse_settings(raw)
+
+
+def test_identical_peak_start_and_end_hours_are_rejected():
+    raw = raw_settings()
+    raw["gemini_routing"]["peak_start_hour"] = 12
+    raw["gemini_routing"]["peak_end_hour"] = 12
+    with pytest.raises(config.ConfigError, match="peak_start_hour and peak_end_hour must differ"):
+        config.parse_settings(raw)
+
+
+def test_tier_validation_rejects_missing_tier_duplicate_model_and_bad_core_peak():
+    raw = raw_settings()
+    del raw["gemini_tiers"]["tier_2"]
+    with pytest.raises(config.ConfigError, match=r"\[gemini_tiers\] tier_2 is missing"):
+        config.parse_settings(raw)
+
+    raw = raw_settings()
+    raw["gemini_tiers"]["tier_1"] = ["gemini-4-hydrogen"]
+    with pytest.raises(config.ConfigError, match="duplicated"):
+        config.parse_settings(raw)
+
+    raw = raw_settings()
+    raw["gemini_routing"]["core_peak_start_hour"] = 10
+    with pytest.raises(config.ConfigError, match="core_peak hours must fall inside"):
         config.parse_settings(raw)
 
 

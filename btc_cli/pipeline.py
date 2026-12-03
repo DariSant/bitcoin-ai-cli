@@ -552,11 +552,11 @@ def limits_age_days(checked_on: date, today: date) -> int:
 
 
 def run_check_setup(today: date | None = None) -> bool:
-    """Check that both configured Gemini models are still served and the quota numbers are recent.
+    """Check configured Gemini models across all tiers, detect model drift, and check quota freshness.
 
     One model-listing call, no generation. Returns False on a problem that will break runs
-    (missing key, listing failed, a configured model gone); stale numbers and upgrade
-    candidates are warnings only.
+    (missing key, listing failed, primary/fallback or tier_3_wide model gone); missing upper-tier
+    models, unassigned text models, stale numbers and upgrade candidates are warnings.
     """
     today = today or datetime.now(timezone.utc).date()
     api_key = os.getenv("GEMINI_API_KEY")
@@ -574,23 +574,52 @@ def run_check_setup(today: date | None = None) -> bool:
         ("primary", config.PRIMARY_MODEL, config.PRIMARY_DAILY_LIMIT),
         ("fallback", config.FALLBACK_MODEL, config.FALLBACK_DAILY_LIMIT),
     ]
-    table = Table(title=r"Gemini models (config.toml \[gemini])", box=box.ROUNDED)  # \[ : a literal bracket, not rich markup
-    table.add_column("Role")
+    all_tier_models = [
+        (tier, model, config.GEMINI_MODEL_LIMITS.get(model, 0))
+        for tier in ("tier_0", "tier_1", "tier_2", "tier_3_wide")
+        for model in config.GEMINI_TIERS.get(tier, ())
+    ]
+    exclude_set = {m for _, m, _ in configured} | {m for _, m, _ in all_tier_models}
+
+    table = Table(title=r"Gemini models (config.toml \[gemini] & \[gemini_tiers])", box=box.ROUNDED)  # \[ : literal brackets
+    table.add_column("Tier / Role")
     table.add_column("Model", no_wrap=True)  # a cut-off model name is useless
     table.add_column("Served")
     table.add_column("Daily limit (config)")
     table.add_column("Newer stable candidates", overflow="fold")
     problems: list[str] = []
     warnings: list[str] = []
+
     for role, model, limit in configured:
         served = model in available
         if not served:
             problems.append(f"The {role} model {model} is no longer served: choose a replacement (strategy change, AGENTS.md §2.4).")
-        candidates = agents.upgrade_candidates(available, model, exclude=[m for _, m, _ in configured])
+        candidates = agents.upgrade_candidates(available, model, exclude=exclude_set)
         if candidates:
             warnings.append(f"Newer {role} candidates: {', '.join(candidates)}. Check their free-tier limit in AI Studio before proposing one.")
         table.add_row(role, model, "[green]yes[/green]" if served else "[bold red]NO[/bold red]", str(limit), ", ".join(candidates) or "-")
+
+    for tier, model, limit in all_tier_models:
+        served = model in available
+        if not served:
+            if tier == "tier_3_wide":
+                problems.append(f"Wide-fallback {tier} model {model} is no longer served: replace it in config.toml [gemini_tiers].")
+            else:
+                warnings.append(f"{tier} model {model} is no longer served (traffic cascades to lower tiers); update config.toml [gemini_tiers].")
+        table.add_row(tier, model, "[green]yes[/green]" if served else "[yellow]NO[/yellow]", str(limit), "-")
+
     console.print(table)
+
+    # Alert when Google exposes new non-alias, non-preview Gemini text models not yet placed in any tier.
+    unassigned = [
+        m for m in sorted(set(available) - exclude_set)
+        if not m.endswith("-latest") and "-preview" not in m
+    ]
+    if unassigned:
+        warnings.append(
+            f"Unassigned Gemini text models available: {', '.join(unassigned)}. "
+            "Check AI Studio rate limits to assign a tier in config.toml [gemini_tiers]."
+        )
 
     age = limits_age_days(config.LIMITS_CHECKED_ON, today)
     if age > config.LIMITS_RECHECK_DAYS:
