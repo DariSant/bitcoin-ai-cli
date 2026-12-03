@@ -246,6 +246,7 @@ ERROR_LOG = DATA_DIR / "error.log"
 # One run at a time per data folder (see storage.run_lock). Never delete it to "unstick" a run.
 LOCK_FILE = DATA_DIR / "run.lock"
 QUOTA_STATE_FILE = DATA_DIR / "quota_state.json"
+LAST_RUN_FILE = DATA_DIR / "last_run.json"
 # Inputs for the `mock` command: part of the project, not data.
 MOCK_DIR = PROJECT_ROOT / "mock_json"
 
@@ -306,4 +307,5 @@ GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 # (owner decision 2026-10-07). "0.x" versions are warm-up data; "1.0" is the first official
 # version, once Phase 1 is complete. Records without it are legacy "0.0".
 SCHEMA_VERSION = 1
+V2_SCHEMA_VERSION = 2
 STRATEGY_VERSION = "0.2"

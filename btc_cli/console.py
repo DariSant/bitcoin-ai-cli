@@ -107,8 +107,24 @@ def render_volume_report(vol_report: dict) -> None:
     console.print(Panel(vol_summary, title="[Volume & Liquidity Agent]", border_style=vol_color, box=box.ROUNDED, expand=False))
 
 
-def render_manager_report(report: dict, title: str, border_style: str) -> None:
-    """Print an Agent 3 (defensive or greedy manager) panel."""
+def render_liquidation_report(liq_report: dict) -> None:
+    """Print the Liquidation Heatmap Observer subagent panel (15m & 4h clusters)."""
+    liq_bias = liq_report.get('bias', 'NEUTRAL')
+    liq_color = get_bias_color(liq_bias)
+
+    liq_summary = (
+        f"[bold]General Analysis:[/bold]\n{liq_report.get('general_analysis', '')}\n\n"
+        f"Bias: [{liq_color} bold]{liq_bias}[/{liq_color} bold]\n\n"
+        f"[bold]15m Liquidation Nodes:[/bold]\n{format_pipe_string(liq_report.get('nearest_15m_nodes', ''))}\n\n"
+        f"[bold]4h Liquidation Nodes:[/bold]\n{format_pipe_string(liq_report.get('nearest_4h_nodes', ''))}\n\n"
+        f"[bold]Crowding & Squeeze:[/bold]\n{format_pipe_string(liq_report.get('crowding_and_squeeze', ''))}"
+    )
+
+    console.print(Panel(liq_summary, title="[Liquidation Heatmap Observer]", border_style=liq_color, box=box.ROUNDED, expand=False))
+
+
+def render_orchestrator_report(report: dict, title: str, border_style: str) -> None:
+    """Print an Orchestrator (defensive or greedy) panel."""
     verdict = report.get('final_verdict', 'SIT ON HANDS')
     summary = (
         f"[bold]Executive Summary:[/bold]\n{report.get('executive_summary', '')}\n\n"
@@ -118,6 +134,11 @@ def render_manager_report(report: dict, title: str, border_style: str) -> None:
     )
 
     console.print(Panel(summary, title=title, border_style=border_style, box=box.ROUNDED, expand=False))
+
+
+def render_manager_report(report: dict, title: str, border_style: str) -> None:
+    """Legacy alias for `render_orchestrator_report`."""
+    render_orchestrator_report(report, title, border_style)
 
 
 def render_invalid_ticket(verdict: str, current_price, threat_level, magnet_target, stop_loss: float, take_profit: float) -> None:

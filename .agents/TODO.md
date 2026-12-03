@@ -22,6 +22,15 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Create pure `btc_cli/liquidation.py` (`tests/test_architecture.py` `PURE_MODULES`) + `tests/test_liquidation.py`.
 - [x] Create deterministic `btc_cli/quota_router.py` (4-tier Daily Organizational Chart built at `America/Los_Angeles` reset, `12:00–22:00 Europe/Paris` peak allocation for Orchestrator + Subagents, `tier_3_wide` fallback) + `tests/test_quota_router.py`.
 - [x] Update `check-setup` in `btc_cli/pipeline.py` to validate all 4 tiers (`tier_0`..`tier_3_wide`) and warn on unassigned text models.
+- [x] Commit Phase 2 (`9533b95`) on `refactor/v2-autonomous-agents`.
+
+## Phase 3 — Autonomous Cycle Engine (`run`) & 3-Subagent Orchestrator
+
+- [x] Add `LAST_RUN_FILE`, `V2_SCHEMA_VERSION`, `.gitignore` entries, and `FakeExchange` ticker/funding defaults.
+- [x] Add `sanitize_symbol`, schema v0/v1/v2 readers, `log_cycle_v2`, `decisions.jsonl`, and `last_run.json` helpers in `btc_cli/storage.py`.
+- [x] Add `query_llm_with_quota` to `btc_cli/agents.py` and `render_liquidation_report` / `render_orchestrator_report` to `btc_cli/console.py`.
+- [x] Implement `run_cycle` in `btc_cli/pipeline.py` and `@app.command("run")` in `btc_cli/cli.py` (single ledger per strategy, never switching to `output_beta`).
+- [x] Add `tests/test_run_cycle.py` + `tests/test_storage.py` v2 tests and run full verification gates.
 - [x] Add futures & closed-candle helpers to `btc_cli/data.py` + `tests/test_data.py`.
 - [x] Add non-text model filter, runtime skill loader, `LiquidationSchema`, and 3-subagent Orchestrator prompt builder to `btc_cli/agents.py` + tests in `tests/test_agents.py` & `tests/test_check_setup.py`.
 - [x] Run Phase 2 verification gates (`uv run pytest`, `TZ=EST5`, `mock_long.json`, `mock_short.json`, `git status`).

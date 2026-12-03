@@ -48,6 +48,19 @@ def _strategy_flags(def_flag: bool, greed_flag: bool) -> tuple[bool, bool]:
     return run_def, run_greed
 
 
+@app.command("run")
+def run_command(
+    symbol: str = typer.Argument("BTC/USDT:USDT"),
+    def_flag: bool = typer.Option(False, "--def", help="Run ONLY the Defensive Strategy"),
+    greed_flag: bool = typer.Option(False, "--greed", help="Run ONLY the Greedy Strategy"),
+):
+    """Execute one full autonomous trading cycle (resolve open trades -> 3 subagents -> Orchestrator -> Operator)."""
+    run_def, run_greed = _strategy_flags(def_flag, greed_flag)
+    with _one_run_at_a_time("run"):
+        if pipeline.run_cycle(symbol, run_def=run_def, run_greed=run_greed):
+            raise typer.Exit(code=1)
+
+
 @app.command("status")
 def status_command(symbol: str = typer.Argument("BTC/USDT")):
     """

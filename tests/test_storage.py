@@ -325,3 +325,67 @@ def test_older_months_and_other_symbols_are_not_considered():
     write_analysis(now - timedelta(minutes=1), symbol="ETHUSDT")
 
     assert storage.latest_analysis("defensive", "BTC/USDT", now, MAX_AGE) is None
+
+
+# --- v2 records, symbol sanitization & last_run heartbeat ---
+
+
+def test_sanitize_symbol_makes_futures_tickers_safe_for_filenames():
+    assert storage.sanitize_symbol("BTC/USDT") == "BTC_USDT"
+    assert storage.sanitize_symbol("BTC/USDT:USDT") == "BTC_USDT_USDT"
+    assert storage.sanitize_symbol("BTC/USDT:USDT", "") == "BTCUSDTUSDT"
+
+
+def test_extract_synthesis_and_subagent_support_v1_and_v2_records():
+    v1 = {
+        "agent_1_technical": {"bias": "BULLISH"},
+        "agent_2_volume": {"magnet_target": "TARGET: 68000 | DISTANCE: 1%"},
+        "agent_3_synthesis": {"final_verdict": "GO LONG"},
+    }
+    v2 = {
+        "subagents": {
+            "technical": {"bias": "BEARISH"},
+            "volume_liquidity": {"magnet_target": "TARGET: 64000 | DISTANCE: 2%"},
+            "liquidation_heatmap": {"bias": "BEARISH"},
+        },
+        "orchestrator_synthesis": {"final_verdict": "GO SHORT"},
+    }
+    assert storage.extract_synthesis(v1) == {"final_verdict": "GO LONG"}
+    assert storage.extract_synthesis(v2) == {"final_verdict": "GO SHORT"}
+    assert storage.extract_subagent_report(v1, "technical") == {"bias": "BULLISH"}
+    assert storage.extract_subagent_report(v2, "liquidation_heatmap") == {"bias": "BEARISH"}
+
+
+def test_write_and_read_last_run_heartbeat_and_log_cycle_v2(tmp_path):
+    hb = {"timestamp_utc": "2026-12-03T18:00:00Z", "status": "OK", "strategies": {}}
+    storage.write_last_run(hb)
+    assert storage.read_last_run() == hb
+
+    out = storage.log_cycle_v2(
+        now_utc=MOMENT,
+        strategy="defensive",
+        symbol="BTC/USDT:USDT",
+        exchange_id="binanceusdm",
+        market_type="future",
+        data_4h={"price": 67000.0},
+        data_15m={"price": 67000.0},
+        liq_15m={"closest_short_liquidations_above": []},
+        liq_4h={"closest_short_liquidations_above": []},
+        tech_report={"bias": "BULLISH"},
+        vol_report={"bias": "BULLISH"},
+        liq_report={"bias": "BULLISH"},
+        orchestrator_report={"final_verdict": "GO LONG"},
+        models_used={"subagent_technical": "gemini-3.6-flash", "orchestrator_defensive": "gemini-4-hydrogen"},
+        quota_window="core_peak",
+    )
+    assert out.exists()
+    assert ":" not in out.name
+    pointer = json.loads((Path(config.BASE_DIR) / "analyze" / "defensive" / "latest.json").read_text(encoding="utf-8"))
+    assert pointer["analysis"]["metadata"]["schema_version"] == config.V2_SCHEMA_VERSION
+    assert pointer["analysis"]["orchestrator_synthesis"]["final_verdict"] == "GO LONG"
+
+
+def test_corrupted_last_run_returns_none_without_overwriting(tmp_path):
+    Path(config.LAST_RUN_FILE).write_bytes(b"{broken-heartbeat")
+    assert storage.read_last_run() is None
+    assert Path(config.LAST_RUN_FILE).read_bytes() == b"{broken-heartbeat"

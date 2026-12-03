@@ -7,6 +7,7 @@ overwritten (AGENTS.md §2.3). Known remaining issue (TODO.md): file names use n
 
 import contextlib
 import json
+import logging
 import os
 import pathlib
 from collections.abc import Iterator
@@ -55,6 +56,11 @@ def _strategy_prefix(strategy: str) -> str:
     return "DEF" if strategy == "defensive" else "GREED" if strategy == "greedy" else strategy.upper()
 
 
+def sanitize_symbol(symbol: str, sep: str = "_") -> str:
+    """Make spot (`BTC/USDT`) and perp (`BTC/USDT:USDT`) symbols safe for file names on every OS."""
+    return symbol.replace("/", sep).replace(":", sep)
+
+
 # --- Record versioning (AGENTS.md §6) ---
 
 def utc_iso(moment: datetime) -> str:
@@ -64,7 +70,7 @@ def utc_iso(moment: datetime) -> str:
 
 def record_id(now_utc: datetime, strategy: str, symbol: str) -> str:
     """A readable unique id such as 20261001T120000Z-DEF-BTCUSDT (one record per strategy per second)."""
-    return f"{now_utc.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{_strategy_prefix(strategy)}-{symbol.replace('/', '')}"
+    return f"{now_utc.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{_strategy_prefix(strategy)}-{sanitize_symbol(symbol, '')}"
 
 
 def record_header() -> dict:
@@ -123,7 +129,7 @@ def log_execution(command_name: str, strategy: str, symbol: str, data_4h: dict, 
     directory.mkdir(parents=True, exist_ok=True)
 
     strategy_prefix = _strategy_prefix(strategy)
-    filename = f"{now.strftime('%Y%m%d_%H%M%S')}_{symbol.replace('/', '')}_{strategy_prefix}_analysis.json"
+    filename = f"{now.strftime('%Y%m%d_%H%M%S')}_{sanitize_symbol(symbol, '')}_{strategy_prefix}_analysis.json"
     filepath = directory / filename
 
     payload = {
@@ -189,7 +195,8 @@ def latest_analysis(strategy: str, symbol: str, now_utc: datetime, max_age_secon
     oldest_local = local_now(now_utc - timedelta(seconds=max_age_seconds))
     base = pathlib.Path(config.BASE_DIR) / "analyze" / strategy
     months = sorted({oldest_local.strftime("%Y-%m"), now_local.strftime("%Y-%m")})
-    files = [f for month in months for f in (base / month).glob("*.json") if symbol.replace("/", "") in f.name]
+    clean_sym = sanitize_symbol(symbol, "")
+    files = [f for month in months for f in (base / month).glob("*.json") if clean_sym in f.name]
     if not files:
         return None
     cutoff = (oldest_local - _NAME_TIME_MARGIN).strftime("%Y%m%d_%H%M%S")
@@ -230,7 +237,7 @@ def write_execution_footprint(now: datetime, now_utc: datetime, strategy: str, s
     directory.mkdir(parents=True, exist_ok=True)
 
     strategy_prefix = "DEF" if strategy == "defensive" else "GREED"
-    filename = f"{now.strftime('%Y%m%d_%H%M%S')}_{symbol.replace('/', '')}_{strategy_prefix}_EXECUTION.json"
+    filename = f"{now.strftime('%Y%m%d_%H%M%S')}_{sanitize_symbol(symbol, '')}_{strategy_prefix}_EXECUTION.json"
     filepath = directory / filename
 
     execution_footprint = {
@@ -268,12 +275,12 @@ def ensure_strategy_dir(strategy: str) -> None:
 
 
 def ledger_path(strategy: str, symbol: str) -> pathlib.Path:
-    clean_symbol = symbol.replace("/", "_")
+    clean_symbol = sanitize_symbol(symbol, "_")
     return pathlib.Path(config.BASE_DIR) / strategy / f"{clean_symbol}_paper_ledger.json"
 
 
 def history_path(strategy: str, symbol: str) -> pathlib.Path:
-    clean_symbol = symbol.replace("/", "_")
+    clean_symbol = sanitize_symbol(symbol, "_")
     return pathlib.Path(config.BASE_DIR) / strategy / f"{clean_symbol}_trade_history.json"
 
 
@@ -332,6 +339,136 @@ def append_system_health(health_payload: dict) -> None:
     log_path = log_dir / "system_health.log"
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(health_payload) + "\n")
+
+
+# --- v2 Records, Backward Readers, Decision Journal & Heartbeat ---
+
+
+def extract_synthesis(analysis: dict) -> dict:
+    """Read orchestrator synthesis from schema v2 or fall back to v0/v1 agent_3_synthesis."""
+    synth = analysis.get("orchestrator_synthesis")
+    if isinstance(synth, dict):
+        return synth
+    legacy = analysis.get("agent_3_synthesis")
+    return legacy if isinstance(legacy, dict) else {}
+
+
+def extract_subagent_report(analysis: dict, role: str) -> dict:
+    """Read a subagent report from schema v2 (`subagents`) or fall back to v0/v1 keys."""
+    subagents = analysis.get("subagents")
+    if isinstance(subagents, dict) and isinstance(subagents.get(role), dict):
+        return subagents[role]
+    legacy_keys = {"technical": "agent_1_technical", "volume_liquidity": "agent_2_volume"}
+    legacy_key = legacy_keys.get(role)
+    if legacy_key and isinstance(analysis.get(legacy_key), dict):
+        return analysis[legacy_key]
+    return {}
+
+
+def log_cycle_v2(
+    *,
+    now_utc: datetime,
+    strategy: str,
+    symbol: str,
+    exchange_id: str,
+    market_type: str,
+    data_4h: dict,
+    data_15m: dict,
+    liq_15m: dict,
+    liq_4h: dict,
+    tech_report: dict,
+    vol_report: dict,
+    liq_report: dict,
+    orchestrator_report: dict,
+    models_used: dict[str, str],
+    quota_window: str,
+) -> pathlib.Path:
+    """Write a schema v2 analysis record atomically and update the strategy's latest.json pointer."""
+    now_utc = now_utc.astimezone(timezone.utc)
+    now_local = local_now(now_utc)
+    directory = pathlib.Path(config.BASE_DIR) / "analyze" / strategy / now_utc.strftime("%Y-%m")
+    directory.mkdir(parents=True, exist_ok=True)
+
+    strategy_prefix = _strategy_prefix(strategy)
+    filename = f"{now_utc.strftime('%Y%m%d_%H%M%SZ')}_{sanitize_symbol(symbol, '')}_{strategy_prefix}_analysis.json"
+    filepath = directory / filename
+
+    payload = {
+        "metadata": {
+            "timestamp": now_local.isoformat(),
+            "timestamp_utc": utc_iso(now_utc),
+            "symbol": symbol,
+            "command_run": "run",
+            "schema_version": config.V2_SCHEMA_VERSION,
+            "strategy_version": config.STRATEGY_VERSION,
+            "exchange": exchange_id,
+            "market_type": market_type,
+            "strategy": strategy,
+            "run_id": record_id(now_utc, strategy, symbol),
+            "models_used": models_used,
+            "quota_window": quota_window,
+        },
+        "raw_market_data": {
+            "4h": data_4h,
+            "15m": data_15m,
+            "liquidation_15m": liq_15m,
+            "liquidation_4h": liq_4h,
+        },
+        "subagents": {
+            "technical": tech_report,
+            "volume_liquidity": vol_report,
+            "liquidation_heatmap": liq_report,
+        },
+        "orchestrator_synthesis": orchestrator_report,
+    }
+    write_json_atomic(filepath, payload)
+
+    try:
+        rel_path = filepath.relative_to(config.BASE_DIR).as_posix()
+    except ValueError:
+        rel_path = filepath.as_posix()
+    pointer_path = pathlib.Path(config.BASE_DIR) / "analyze" / strategy / "latest.json"
+    pointer_path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(
+        pointer_path,
+        {
+            "analysis_file": rel_path,
+            "timestamp_utc": payload["metadata"]["timestamp_utc"],
+            "run_id": payload["metadata"]["run_id"],
+            "analysis": payload,
+        },
+    )
+    return filepath
+
+
+def append_decision_record(record: dict) -> None:
+    """Append one structured JSON decision/rejection record to BASE_DIR/decisions.jsonl."""
+    path = pathlib.Path(config.BASE_DIR) / "decisions.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def write_last_run(payload: dict) -> pathlib.Path:
+    """Atomically write the autonomous cycle heartbeat to config.LAST_RUN_FILE."""
+    path = pathlib.Path(config.LAST_RUN_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(path, payload)
+    return path
+
+
+def read_last_run() -> dict | None:
+    """Read config.LAST_RUN_FILE, returning None (without overwriting) if missing or unreadable."""
+    path = pathlib.Path(config.LAST_RUN_FILE)
+    if not path.exists():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        logging.error(f"Could not read last_run heartbeat at {path}", exc_info=e)
+        return None
 
 
 # --- Run lock (AGENTS.md §5: a scheduled run and a manual one must never overlap) ---

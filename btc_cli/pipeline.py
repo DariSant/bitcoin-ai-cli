@@ -9,7 +9,9 @@ import json
 import logging
 import os
 import pathlib
+from collections.abc import Callable
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -19,16 +21,19 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
-from btc_cli import agents, config, data, ledger, storage, trade_operator
+from btc_cli import agents, config, data, ledger, liquidation, storage, trade_operator
 from btc_cli.console import (
     console,
     render_execution_ticket,
     render_invalid_ticket,
+    render_liquidation_report,
     render_manager_report,
+    render_orchestrator_report,
     render_technical_report,
     render_volume_report,
 )
 from btc_cli.indicators import calculate_indicators
+from btc_cli.quota_router import QuotaCoordinator, window_for_hour
 
 
 class Position(enum.Enum):
@@ -55,7 +60,11 @@ def _block_on_damaged_record(strategy: str, kind: str, error: storage.DamagedRec
     return Position.DAMAGED
 
 
-def check_open_positions(symbol: str, strategy: str) -> Position:
+def check_open_positions(
+    symbol: str,
+    strategy: str,
+    candle_fetcher: Callable[[], list[list]] | None = None,
+) -> Position:
     """
     Pre-flight check for open positions. Reads BASE_DIR/{strategy}/{symbol}_paper_ledger.json.
     If OPEN, fetches recent 15m candles to see if TP/SL was hit.
@@ -82,7 +91,7 @@ def check_open_positions(symbol: str, strategy: str) -> Position:
         return Position.FREE
 
     try:
-        ohlcv = data.fetch_resolution_candles(symbol)
+        ohlcv = candle_fetcher() if candle_fetcher is not None else data.fetch_resolution_candles(symbol)
     except data.MarketDataError as e:
         # Never guess: the trade stays open and is checked again next run (AGENTS.md §2.6).
         logging.error(f"Could not fetch candles to check the open {strategy} trade", exc_info=True)
@@ -638,3 +647,342 @@ def run_check_setup(today: date | None = None) -> bool:
     if not problems:
         console.print("[green]Setup OK.[/green]")
     return not problems
+
+
+# --- Autonomous Cycle (v2: 3 Subagents -> Orchestrator -> Operator) ---
+
+
+def _safe_liquidation_map(
+    symbol: str,
+    timeframe: str,
+    current_price: float,
+    df_closed: object,
+    now_ms: int,
+    http_client: httpx.Client | None,
+) -> dict:
+    """Compute 15m/4h liquidation map; degrade gracefully to empty OI/ratios on HTTP failure."""
+    try:
+        inputs = data.fetch_liquidation_inputs(
+            symbol=symbol,
+            timeframe=timeframe,
+            client=http_client,
+            now_ms=now_ms,
+        )
+        return liquidation.compute_liquidation_map(
+            inputs["ohlcv"],
+            inputs["oi"],
+            inputs["top_ls"],
+            inputs["taker"],
+            current_price,
+            funding_rate=inputs["funding_rate"],
+        )
+    except (data.MarketDataError, ValueError) as e:
+        logging.warning(f"Liquidation inputs unavailable for {symbol} ({timeframe}); falling back to OHLCV-only map: {e}")
+        return liquidation.compute_liquidation_map(df_closed, None, None, None, current_price)  # type: ignore[arg-type]
+
+
+def _write_heartbeat(
+    now_utc: datetime,
+    symbol: str,
+    exchange_id: str,
+    status: str,
+    quota_window: str,
+    models_used: dict[str, str],
+    strategies: dict[str, dict],
+    alerts: list[dict],
+    error: str | None = None,
+) -> None:
+    payload = {
+        "timestamp_utc": storage.utc_iso(now_utc),
+        "symbol": symbol,
+        "exchange": exchange_id,
+        "market_type": "future",
+        "schema_version": config.V2_SCHEMA_VERSION,
+        "strategy_version": config.STRATEGY_VERSION,
+        "status": status,
+        "quota_window": quota_window,
+        "models_used": models_used,
+        "strategies": strategies,
+        "model_alerts": alerts,
+    }
+    if error is not None:
+        payload["error"] = error
+    storage.write_last_run(payload)
+
+
+def run_cycle(
+    symbol: str = "BTC/USDT:USDT",
+    run_def: bool = True,
+    run_greed: bool = True,
+    exchange_id: str = "binanceusdm",
+    now_utc: datetime | None = None,
+    http_client: httpx.Client | None = None,
+) -> bool:
+    """Execute one autonomous trading cycle: resolve open trades -> 3 subagents -> Orchestrator -> Operator.
+
+    Uses a single ledger per strategy (never mutates `config.BASE_DIR` to `output_beta`),
+    routes Gemini calls via the 4-tier Daily Organizational Chart, and writes `last_run.json`.
+    Returns True if any strategy errored or remained blocked/unchecked (CLI exits 1).
+    """
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    now_ms = int(now.timestamp() * 1000)
+    coordinator = QuotaCoordinator()
+    paris_hour = now.astimezone(ZoneInfo(config.PEAK_TIMEZONE)).hour
+    quota_window = window_for_hour(paris_hour)
+
+    requested = [s for s, wanted in (("defensive", run_def), ("greedy", run_greed)) if wanted]
+    positions = {
+        s: check_open_positions(
+            symbol,
+            s,
+            candle_fetcher=lambda: data.fetch_futures_ohlcv(
+                symbol=symbol,
+                timeframe="15m",
+                limit=config.RESOLUTION_CANDLES,
+                exchange_id=exchange_id,
+                now_ms=now_ms,
+            ).values.tolist(),
+        )
+        for s in requested
+    }
+    strategies_free = [s for s, pos in positions.items() if pos is Position.FREE]
+    failed = any(pos.failed for pos in positions.values())
+
+    strategies_summary: dict[str, dict] = {}
+    for s, pos in positions.items():
+        if pos is Position.OPEN:
+            strategies_summary[s] = {"position": "OPEN", "action": "OPEN_POSITION"}
+        elif pos.failed:
+            strategies_summary[s] = {"position": pos.value.upper(), "action": "BLOCKED"}
+
+    if not strategies_free:
+        if not failed:
+            console.print("[yellow]All requested strategies have open positions. Skipping AI cycle.[/yellow]")
+        _write_heartbeat(
+            now, symbol, exchange_id,
+            "PARTIAL_ERROR" if failed else "SKIPPED_OPEN_POSITIONS",
+            quota_window, {}, strategies_summary, coordinator.daily_plan_summary(now)["alerts"],
+        )
+        return failed
+
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        _write_heartbeat(
+            now, symbol, exchange_id, "ERROR", quota_window, {}, strategies_summary,
+            coordinator.daily_plan_summary(now)["alerts"], error="GEMINI_API_KEY missing",
+        )
+        typer.secho("Error: GEMINI_API_KEY environment variable is missing. Please set it in your .env file.", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+
+    try:
+        df_4h = data.fetch_futures_ohlcv(symbol=symbol, timeframe="4h", limit=config.ANALYSIS_CANDLES, exchange_id=exchange_id, now_ms=now_ms)
+        data_4h = calculate_indicators(df_4h, "4h")
+        df_15m = data.fetch_futures_ohlcv(symbol=symbol, timeframe="15m", limit=config.ANALYSIS_CANDLES, exchange_id=exchange_id, now_ms=now_ms)
+        data_15m = calculate_indicators(df_15m, "15m")
+        current_price = data.fetch_futures_ticker_price(symbol=symbol, exchange_id=exchange_id)
+        liq_15m = _safe_liquidation_map(symbol, "15m", current_price, df_15m, now_ms, http_client)
+        liq_4h = _safe_liquidation_map(symbol, "4h", current_price, df_4h, now_ms, http_client)
+    except Exception as e:
+        logging.error("Autonomous cycle failed while fetching futures metrics", exc_info=True)
+        _write_heartbeat(
+            now, symbol, exchange_id, "ERROR", quota_window, {}, strategies_summary,
+            coordinator.daily_plan_summary(now)["alerts"], error=str(e),
+        )
+        typer.secho("\n❌ Error: Could not fetch futures market metrics. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
+        raise typer.Exit(code=1)
+
+    models_used: dict[str, str] = {}
+    try:
+        client = agents.make_client(api_key)
+
+        tech_payload = agents.build_tech_payload(data_4h, data_15m)
+        vol_payload = agents.build_vol_payload(data_4h, data_15m)
+        liq_payload = agents.build_liquidation_payload(liq_15m, liq_4h)
+
+        # --- Subagent 1: Technical Analyst ---
+        with console.status("[bold cyan]Subagent 1 (Technical Analyst) Thinking...[/bold cyan]", spinner="dots"):
+            tech_text, tech_model = agents.query_llm_with_quota(
+                client, agents.build_skill_technical_prompt(tech_payload), agents.TechnicalSchema,
+                "subagent_technical", coordinator, ticker=symbol, now_utc=now,
+            )
+        if tech_text is None or tech_model is None:
+            console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Technical Analyst.[/bold red]")
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_unreachable")
+            return True
+        models_used["subagent_technical"] = tech_model
+        tech_report = _checked_reply(tech_text, agents.TechnicalSchema, "subagent_technical", "Subagent 1 (Technical Analyst)")
+        if tech_report is None:
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_technical_invalid")
+            return True
+        render_technical_report(tech_report)
+
+        # --- Subagent 2: Volume & Liquidity Analyst ---
+        with console.status("[bold cyan]Subagent 2 (Volume & Liquidity) Thinking...[/bold cyan]", spinner="dots"):
+            vol_text, vol_model = agents.query_llm_with_quota(
+                client, agents.build_skill_volume_prompt(vol_payload), agents.VolumeSchema,
+                "subagent_volume", coordinator, ticker=symbol, now_utc=now,
+            )
+        if vol_text is None or vol_model is None:
+            console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Volume Analyst.[/bold red]")
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_unreachable")
+            return True
+        models_used["subagent_volume"] = vol_model
+        vol_report = _checked_reply(vol_text, agents.VolumeSchema, "subagent_volume", "Subagent 2 (Volume & Liquidity)")
+        if vol_report is None:
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_volume_invalid")
+            return True
+        render_volume_report(vol_report)
+
+        # --- Subagent 3: Liquidation Heatmap Observer (15m & 4h) ---
+        with console.status("[bold cyan]Subagent 3 (Liquidation Heatmap Observer) Thinking...[/bold cyan]", spinner="dots"):
+            liq_text, liq_model = agents.query_llm_with_quota(
+                client, agents.build_skill_liquidation_prompt(liq_payload), agents.LiquidationSchema,
+                "subagent_liquidation", coordinator, ticker=symbol, now_utc=now,
+            )
+        if liq_text is None or liq_model is None:
+            console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Liquidation Observer.[/bold red]")
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_unreachable")
+            return True
+        models_used["subagent_liquidation"] = liq_model
+        liq_report = _checked_reply(liq_text, agents.LiquidationSchema, "subagent_liquidation", "Subagent 3 (Liquidation Heatmap Observer)")
+        if liq_report is None:
+            _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error="subagent_liquidation_invalid")
+            return True
+        render_liquidation_report(liq_report)
+
+        # --- Orchestrator + Operator per free strategy ---
+        for strategy in strategies_free:
+            label = strategy.capitalize()
+            orch_role = f"orchestrator_{strategy}"
+            orch_prompt = agents.build_skill_orchestrator_prompt(strategy, tech_report, vol_report, liq_report, current_price)
+            with console.status(f"[bold cyan]Orchestrator ({label}) Thinking...[/bold cyan]", spinner="dots"):
+                orch_text, orch_model = agents.query_llm_with_quota(
+                    client, orch_prompt, agents.OrchestratorSchema, orch_role, coordinator, ticker=symbol, now_utc=now,
+                )
+            if orch_text is None or orch_model is None:
+                failed = True
+                strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                    "action": "SKIPPED_ERROR", "verdict": None, "models_used": dict(models_used),
+                })
+                continue
+
+            strat_models = {**models_used, orch_role: orch_model}
+            models_used[orch_role] = orch_model
+            orch_report = _checked_reply(orch_text, agents.OrchestratorSchema, orch_role, f"Orchestrator ({label})")
+            if orch_report is None:
+                failed = True
+                strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                    "action": "SKIPPED_ERROR", "verdict": None, "models_used": strat_models,
+                })
+                continue
+
+            title, border = (f"[{label} Orchestrator Synthesis]", "magenta" if strategy == "defensive" else "yellow")
+            render_orchestrator_report(orch_report, title, border)
+
+            analysis_path = storage.log_cycle_v2(
+                now_utc=now, strategy=strategy, symbol=symbol, exchange_id=exchange_id, market_type="future",
+                data_4h=data_4h, data_15m=data_15m, liq_15m=liq_15m, liq_4h=liq_4h,
+                tech_report=tech_report, vol_report=vol_report, liq_report=liq_report,
+                orchestrator_report=orch_report, models_used=strat_models, quota_window=quota_window,
+            )
+
+            verdict = orch_report.get("final_verdict", "SIT ON HANDS")
+            if verdict == "SIT ON HANDS":
+                console.print(f"\n[yellow]{label} Verdict: SIT ON HANDS. Bypassing execution.[/yellow]")
+                strategies_summary[strategy] = {"position": "FREE", "action": "SIT_ON_HANDS", "verdict": verdict}
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                    "action": "SIT_ON_HANDS", "verdict": verdict, "models_used": strat_models,
+                })
+                continue
+
+            threat_level = data_15m["calculated_support"] if verdict == "GO LONG" else data_15m["calculated_resistance"]
+            raw_magnet = vol_report.get("magnet_target", "")
+            magnet_target = trade_operator.parse_magnet_target(raw_magnet)
+            if magnet_target is None:
+                magnet_target = data_15m["poc_price"]
+                console.print(f"[yellow]Warning: Could not parse Volume Magnet '{raw_magnet}'. Falling back to POC.[/yellow]")
+
+            order = trade_operator.compute_order(verdict, current_price, data_15m["atr_14"], threat_level, magnet_target)
+            if order is None or not order.valid:
+                if order is not None:
+                    _reject_ticket(verdict, current_price, threat_level, magnet_target, order)
+                strategies_summary[strategy] = {"position": "FREE", "action": "REJECTED", "verdict": verdict}
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                    "action": "REJECTED", "verdict": verdict, "rejection_reason": "INVALID_DIRECTION_OR_TARGET",
+                    "models_used": strat_models,
+                })
+                continue
+
+            operator_payload = {
+                "verdict": verdict,
+                "account_balance_usdt": config.ACCOUNT_BALANCE_USDT,
+                "risk_per_trade_percent": config.RISK_PER_TRADE_PERCENT,
+                "current_price": current_price,
+                "atr_14": data_15m["atr_14"],
+                "agent_1_threat_level": threat_level,
+                "agent_2_magnet_target": magnet_target,
+            }
+            operator_report = trade_operator.build_operator_report(current_price, order)
+            now_local = storage.local_now(now)
+            trade_id = storage.record_id(now, strategy, symbol)
+            source = {
+                "analysis_file": analysis_path.relative_to(config.BASE_DIR).as_posix() if analysis_path.is_relative_to(config.BASE_DIR) else analysis_path.as_posix(),
+                "analysis_run_id": trade_id,
+                "models_used": strat_models,
+            }
+
+            ticket_data = {**operator_report, "verdict": verdict, "entry_timestamp": now_local.timestamp()}
+            render_execution_ticket(ticket_data, strategy)
+            storage.write_execution_footprint(now_local, now, strategy, symbol, operator_payload, operator_report, source)
+
+            ledger_entry = {
+                "symbol": symbol,
+                "status": "OPEN",
+                "entry_timestamp": now_local.timestamp(),
+                "verdict": verdict,
+                **operator_report,
+                "schema_version": config.V2_SCHEMA_VERSION,
+                "strategy_version": config.STRATEGY_VERSION,
+                "exchange": exchange_id,
+                "market_type": "future",
+                "strategy": strategy,
+                "trade_id": trade_id,
+                "entry_time_utc": storage.utc_iso(now),
+                **source,
+            }
+            storage.write_ledger(storage.ledger_path(strategy, symbol), ledger_entry)
+            strategies_summary[strategy] = {
+                "position": "OPEN", "action": "OPENED", "verdict": verdict, "trade_id": trade_id,
+            }
+            storage.append_decision_record({
+                "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                "action": "OPENED", "verdict": verdict, "trade_id": trade_id,
+                "risk_reward_ratio": operator_report["risk_reward_ratio"], "models_used": strat_models,
+            })
+
+    except typer.Exit:
+        raise
+    except genai.errors.APIError as e:
+        logging.error("Gemini API Error in run_cycle", exc_info=True)
+        _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
+        typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
+        raise typer.Exit(code=1)
+    except Exception as e:
+        logging.error("Unexpected error in run_cycle", exc_info=True)
+        _write_heartbeat(now, symbol, exchange_id, "ERROR", quota_window, models_used, strategies_summary, coordinator.daily_plan_summary(now)["alerts"], error=str(e))
+        typer.secho("\n❌ Error: AI processing failed. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
+        raise typer.Exit(code=1)
+
+    _write_heartbeat(
+        now, symbol, exchange_id,
+        "PARTIAL_ERROR" if failed else "OK",
+        quota_window, models_used, strategies_summary,
+        coordinator.daily_plan_summary(now)["alerts"],
+    )
+    return failed

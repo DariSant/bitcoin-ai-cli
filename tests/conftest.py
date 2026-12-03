@@ -106,6 +106,18 @@ class FakeExchange:
             rows = rows[-limit:]
         return [list(row) for row in rows]
 
+    def fetch_ticker(self, symbol: str) -> dict[str, Any]:
+        self.calls.append({"method": "fetch_ticker", "symbol": symbol})
+        if self.error is not None:
+            raise self.error
+        return {"last": float(self.candles["15m"][-1][4])}
+
+    def fetch_funding_rate(self, symbol: str) -> dict[str, Any]:
+        self.calls.append({"method": "fetch_funding_rate", "symbol": symbol})
+        if self.error is not None:
+            raise self.error
+        return {"fundingRate": 0.0001}
+
 
 # --- Fake Gemini ---
 
@@ -172,7 +184,7 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # --- Guard: the real dataset must not change while tests run (AGENTS.md §7) ---
 
-REAL_DATA = [REPO_ROOT / "output_alpha", REPO_ROOT / "output_beta", REPO_ROOT / "logs", REPO_ROOT / "error.log", REPO_ROOT / "quota_state.json"]
+REAL_DATA = [REPO_ROOT / "output_alpha", REPO_ROOT / "output_beta", REPO_ROOT / "logs", REPO_ROOT / "error.log", REPO_ROOT / "quota_state.json", REPO_ROOT / "last_run.json"]
 
 
 def _real_data_state() -> dict[str, tuple[int, int]]:
@@ -244,6 +256,7 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
     monkeypatch.setattr(config, "ERROR_LOG", tmp_path / "error.log")
     monkeypatch.setattr(config, "MOCK_DIR", tmp_path / "mock_json")
     monkeypatch.setattr(config, "QUOTA_STATE_FILE", tmp_path / "quota_state.json")
+    monkeypatch.setattr(config, "LAST_RUN_FILE", tmp_path / "last_run.json")
     # The run lock is not data: keep it out of tmp_path so the file listings in snapshots are unchanged.
     monkeypatch.setattr(config, "LOCK_FILE", tmp_path_factory.mktemp("lock") / "run.lock")
 

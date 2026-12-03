@@ -20,6 +20,7 @@ from rich.panel import Panel
 
 from btc_cli import config, storage
 from btc_cli.console import console
+from btc_cli.quota_router import QuotaCoordinator
 
 # --- Response schemas ---
 
@@ -252,6 +253,71 @@ def query_llm_with_fallback(client: genai.Client, prompt: str, schema_class: typ
     except Exception:  # timeouts and unexpected SDK errors: report "no answer", logged in full
         logging.error(f"{agent_name}: fallback model {fallback_model} failed too", exc_info=True)
         return None, None
+
+
+def _per_day_observed_limit(error: errors.APIError) -> int | None:
+    """Extract Google's enforced daily limit from a 429 QuotaFailure, if present."""
+    for violation in quota_violations(error.details):
+        if "PerDay" in str(violation.get("quotaId", "")):
+            try:
+                return int(str(violation.get("quotaValue")))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def query_llm_with_quota(
+    client: genai.Client,
+    prompt: str,
+    schema_class: type | None,
+    role: str,
+    coordinator: QuotaCoordinator,
+    ticker: str = "BTC/USDT:USDT",
+    now_utc: datetime | None = None,
+) -> tuple[str | None, str | None]:
+    """Call Gemini using the 4-tier Daily Organizational Chart, cascading down tiers on exhaustion/errors.
+
+    Never mutates `config.BASE_DIR` (single ledger per strategy). Re-raises 400/401/403 immediately.
+    """
+    utc_now = now_utc or datetime.now(timezone.utc)
+    config_dict = {"response_mime_type": "application/json", "response_schema": schema_class} if schema_class else None
+    tried: set[str] = set()
+
+    while True:
+        model = coordinator.select_model(role, utc_now, excluded=tried)
+        if model is None:
+            return None, None
+        tried.add(model)
+
+        try:
+            text = _generate(client, model, prompt, config_dict, role)
+            coordinator.record_call(model, utc_now)
+            return text, model
+        except errors.APIError as e:
+            if e.code in NO_FALLBACK_CODES:
+                raise
+            coordinator.record_call(model, utc_now)
+            observed_limit = _per_day_observed_limit(e) if e.code == 429 else None
+            reason = "429_daily_quota" if e.code == 429 else f"APIError_{e.code}"
+            err_exc: Exception = e
+        except Exception as e:
+            coordinator.record_call(model, utc_now)
+            observed_limit = None
+            reason = type(e).__name__
+            err_exc = e
+
+        coordinator.mark_exhausted(model, utc_now, observed_limit=observed_limit, reason=reason)
+        logging.error(f"{role}: model {model} unavailable ({reason}); cascading down tier", exc_info=err_exc)
+        storage.append_system_health({
+            "timestamp": utc_now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ticker": ticker,
+            "agent_failing": role,
+            "error_code": type(err_exc).__name__,
+            "error_message": str(err_exc),
+            "failed_model": model,
+            "reason": reason,
+        })
+        console.print(f"[yellow]⚠️ {role}: {model} unavailable ({reason}); cascading to next tier...[/yellow]")
 
 
 # --- Prompt payloads (the "data diet": each analyst sees only its own fields) ---
