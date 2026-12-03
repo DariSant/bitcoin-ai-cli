@@ -338,12 +338,18 @@ def build_tech_payload(data_4h: dict, data_15m: dict) -> str:
     }, indent=2)
 
 
-def build_vol_payload(data_4h: dict, data_15m: dict) -> str:
-    """JSON market data for Agent 2."""
-    return json.dumps({
+def build_vol_payload(data_4h: dict, data_15m: dict, candidate_targets: dict | None = None) -> str:
+    """JSON market data for Agent 2 (plus optional Python-validated Candidate_Targets)."""
+    payload: dict = {
         "4H_Timeframe": extract_vol_data(data_4h),
-        "15m_Timeframe": extract_vol_data(data_15m)
-    }, indent=2)
+        "15m_Timeframe": extract_vol_data(data_15m),
+    }
+    if candidate_targets is not None:
+        payload["Candidate_Targets"] = {
+            side: [c for c in (candidate_targets.get(side) or []) if c.get("within_reach")][:6]
+            for side in ("long", "short")
+        }
+    return json.dumps(payload, indent=2)
 
 
 def build_liquidation_payload(map_15m: dict, map_4h: dict) -> str:
@@ -392,6 +398,7 @@ def build_skill_orchestrator_prompt(
     vol_report: dict,
     liq_report: dict,
     current_price: float,
+    candidate_targets: dict | None = None,
 ) -> str:
     """Skill-driven prompt for Defensive or Greedy Orchestrator synthesizing all 3 subagents."""
     if strategy == "defensive":
@@ -402,12 +409,23 @@ def build_skill_orchestrator_prompt(
         raise ValueError(f"Unknown orchestrator strategy: {strategy!r}")
 
     instructions = load_skill_prompt(skill_name)
+    targets_block = ""
+    if candidate_targets is not None:
+        valid_targets = {
+            side: [c for c in (candidate_targets.get(side) or []) if c.get("within_reach") and c.get("clears_min_rr")][:4]
+            for side in ("long", "short")
+        }
+        targets_block = (
+            "\n--- OPERATOR-VALIDATED TARGET CANDIDATES (net R:R >= MIN_RR_NET) ---\n"
+            f"{json.dumps(valid_targets, indent=2)}\n"
+        )
     return (
         f"{instructions}\n\n"
         f"--- SUB-AGENT REPORTS ---\n"
         f"Technical Analyst Report:\n{json.dumps(tech_report, indent=2)}\n\n"
         f"Volume & Liquidity Report:\n{json.dumps(vol_report, indent=2)}\n\n"
-        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n\n"
+        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"
+        f"{targets_block}\n"
         f"--- CURRENT 15m MARKET DATA (For Context) ---\n"
         f"Price: ${current_price}\n"
     )

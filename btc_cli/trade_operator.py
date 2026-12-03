@@ -184,7 +184,10 @@ def candidate_targets(
     if current_price <= 0:
         return {"long": [], "short": []}
 
+    atr_15m = float(data_15m.get("atr_14") or 0.0)
     atr_4h = float(data_4h.get("atr_14") or 0.0)
+    support = float(data_15m.get("calculated_support") or current_price)
+    resistance = float(data_15m.get("calculated_resistance") or current_price)
     max_reach = float(config.MAX_TARGET_4H_ATR)
 
     raw_levels: list[tuple[str, float]] = [
@@ -217,14 +220,38 @@ def candidate_targets(
         dist_pct = abs(price - current_price) / current_price * 100.0
         dist_atr = abs(price - current_price) / atr_4h if atr_4h > 0 else None
         within_reach = True if dist_atr is None else dist_atr <= max_reach
+
+        is_long = price > current_price
+        verdict = "GO LONG" if is_long else "GO SHORT"
+        threat = support if is_long else resistance
+        est_net_rr: float | None = None
+        clears = False
+        if atr_15m > 0:
+            test_order = compute_order(
+                verdict,
+                current_price,
+                atr_15m,
+                threat,
+                price,
+                atr_4h=atr_4h if atr_4h > 0 else None,
+            )
+            if test_order is not None:
+                if test_order.risk_reward_ratio is not None:
+                    est_net_rr = round(test_order.risk_reward_ratio, 2)
+                elif test_order.gross_risk_reward_ratio is not None and test_order.cost_in_r is not None:
+                    est_net_rr = round(test_order.gross_risk_reward_ratio - test_order.cost_in_r, 2)
+                clears = bool(test_order.valid)
+
         entry = {
             "label": label,
             "price": _round_price(price),
             "distance_pct": round(dist_pct, 3),
             "distance_4h_atr": round(dist_atr, 2) if dist_atr is not None else None,
             "within_reach": within_reach,
+            "estimated_net_rr": est_net_rr,
+            "clears_min_rr": clears,
         }
-        if price > current_price:
+        if is_long:
             longs.append(entry)
         else:
             shorts.append(entry)
@@ -232,6 +259,25 @@ def candidate_targets(
     longs.sort(key=lambda c: c["price"])
     shorts.sort(key=lambda c: c["price"], reverse=True)
     return {"long": longs, "short": shorts}
+
+
+def best_valid_target(
+    data_4h: dict,
+    data_15m: dict,
+    current_price: float,
+    verdict: str,
+    liq_15m: dict | None = None,
+    liq_4h: dict | None = None,
+) -> float | None:
+    """Closest reachable target in `verdict`'s direction that clears net R:R >= MIN_RR_NET, or None."""
+    if verdict not in ("GO LONG", "GO SHORT"):
+        return None
+    side = "long" if verdict == "GO LONG" else "short"
+    cands = candidate_targets(data_4h, data_15m, current_price, liq_15m=liq_15m, liq_4h=liq_4h)
+    for item in cands[side]:
+        if item["within_reach"] and item["clears_min_rr"]:
+            return float(item["price"])
+    return None
 
 
 def build_operator_report(entry_price: float, order: OrderCalc) -> dict:

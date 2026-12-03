@@ -1,0 +1,17 @@
+{
+  "kind": "resolution",
+  "now_ms": 1767225780000,
+  "resolution_method": "data_gap",
+  "result": "UNRESOLVED_DATA_GAP",
+  "trade": {
+    "entry_price": 67000.0,
+    "entry_timestamp": 1767225600.0,
+    "position_size_usd": 6700.0,
+    "risk_usd": 100.0,
+    "status": "OPEN",
+    "stop_loss": 66000.0,
+    "symbol": "BTC/USDT:USDT",
+    "take_profit": 68000.0,
+    "verdict": "GO LONG"
+  }
+}

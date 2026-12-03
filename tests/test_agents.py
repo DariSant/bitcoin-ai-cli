@@ -217,3 +217,20 @@ def test_liquidation_schema_validation():
     invalid = {**valid, "bias": "WRONG"}
     with pytest.raises(agents.InvalidReplyError, match="bias"):
         agents.parse_reply(json.dumps(invalid), agents.LiquidationSchema, "liquidation_observer")
+
+
+def test_vol_payload_and_orchestrator_prompt_include_candidate_targets_when_given():
+    d4h = {"price": 70000.0, "volume": 100.0, "vma_20": 90.0, "poc_price": 71000.0, "vah": 72000.0, "val": 69000.0, "va_status": "INSIDE_VALUE", "dist_poc_percent": -1.4}
+    d15 = {"price": 70000.0, "volume": 10.0, "vma_20": 9.0, "poc_price": 70100.0, "vah": 70500.0, "val": 69500.0, "va_status": "INSIDE_VALUE", "dist_poc_percent": -0.14}
+    targets = {
+        "long": [{"label": "4h_poc", "price": 71000.0, "within_reach": True, "clears_min_rr": True, "estimated_net_rr": 1.9}],
+        "short": [{"label": "4h_val", "price": 69000.0, "within_reach": True, "clears_min_rr": True, "estimated_net_rr": 1.9}],
+    }
+    vol_json = json.loads(agents.build_vol_payload(d4h, d15, candidate_targets=targets))
+    assert vol_json["Candidate_Targets"]["long"][0]["label"] == "4h_poc"
+
+    orch_prompt = agents.build_skill_orchestrator_prompt(
+        "defensive", {"bias": "BULLISH"}, {"bias": "BULLISH"}, {"bias": "BULLISH"}, 70000.0, candidate_targets=targets,
+    )
+    assert "OPERATOR-VALIDATED TARGET CANDIDATES" in orch_prompt
+    assert "4h_poc" in orch_prompt

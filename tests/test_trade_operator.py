@@ -4,6 +4,7 @@ import pytest
 
 from btc_cli.trade_operator import (
     OrderCalc,
+    best_valid_target,
     build_operator_report,
     candidate_targets,
     compute_order,
@@ -125,7 +126,7 @@ def test_unknown_verdict_gives_no_order():
 
 def test_candidate_targets_sorts_directions_and_flags_reach():
     d4h = {"calculated_resistance": 74000.0, "calculated_support": 67000.0, "poc_price": 71000.0, "vah": 72500.0, "val": 69000.0, "atr_14": 1000.0}
-    d15 = {"calculated_resistance": 70600.0, "calculated_support": 69500.0, "poc_price": 70100.0, "vah": 70400.0, "val": 69800.0}
+    d15 = {"calculated_resistance": 70600.0, "calculated_support": 69500.0, "poc_price": 70100.0, "vah": 70400.0, "val": 69800.0, "atr_14": 300.0}
     liq_15m = {"closest_short_liquidations_above": [{"price_center": 70800.0}], "closest_long_liquidations_below": [{"price_center": 69200.0}]}
 
     targets = candidate_targets(d4h, d15, 70000.0, liq_15m=liq_15m)
@@ -133,6 +134,11 @@ def test_candidate_targets_sorts_directions_and_flags_reach():
     assert [t["price"] for t in targets["short"]] == sorted((t["price"] for t in targets["short"]), reverse=True)
     far_long = next(t for t in targets["long"] if t["label"] == "4h_swing_high")
     assert far_long["within_reach"] is False  # 4000 > 3 * 1000
+
+    # Target at 70100 fails 1.5 net R:R against structural stop 69350 (stop_dist=650); 4h_vah (72500) clears cleanly
+    poc_long = next(t for t in targets["long"] if t["label"] == "15m_poc")
+    assert poc_long["clears_min_rr"] is False
+    assert best_valid_target(d4h, d15, 70000.0, "GO LONG", liq_15m=liq_15m) == 72500.0
 
 
 def test_operator_report_preserves_low_priced_decimals_and_cost_fields():

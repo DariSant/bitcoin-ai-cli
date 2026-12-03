@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "symbol": "BTC/USDT:USDT",
+  "source": "btc_usdtm_calibrated_baseline",
+  "date_range": "2023-12-01..2026-12-01 (baseline benchmark)",
+  "student_t_df": 5.0,
+  "base_sigma_1m": 0.00072,
+  "garch_alpha": 0.07,
+  "garch_beta": 0.90,
+  "wick_scale": 0.48,
+  "base_volume_1m": 180.0,
+  "volume_move_sensitivity": 0.85,
+  "diurnal_utc_volume": [
+    0.88, 0.82, 0.78, 0.75, 0.76, 0.80,
+    0.88, 0.96, 1.04, 1.08, 1.12, 1.16,
+    1.24, 1.34, 1.42, 1.44, 1.38, 1.28,
+    1.18, 1.08, 0.98, 0.90, 0.76, 0.67
+  ],
+  "funding_mean": 0.0001,
+  "funding_std": 0.00015,
+  "regimes": {
+    "uptrend": {
+      "drift_1m": 0.000018,
+      "vol_mult": 1.05,
+      "vol_flow_mult": 1.15,
+      "stay_prob": 0.9965
+    },
+    "downtrend": {
+      "drift_1m": -0.000018,
+      "vol_mult": 1.15,
+      "vol_flow_mult": 1.20,
+      "stay_prob": 0.9965
+    },
+    "chop_range": {
+      "drift_1m": 0.0,
+      "vol_mult": 0.72,
+      "vol_flow_mult": 0.75,
+      "stay_prob": 0.9972
+    },
+    "high_vol_spike": {
+      "drift_1m": 0.0,
+      "vol_mult": 2.15,
+      "vol_flow_mult": 2.00,
+      "stay_prob": 0.9880
+    }
+  },
+  "regime_transitions": {
+    "uptrend": {"chop_range": 0.65, "downtrend": 0.15, "high_vol_spike": 0.20},
+    "downtrend": {"chop_range": 0.60, "uptrend": 0.15, "high_vol_spike": 0.25},
+    "chop_range": {"uptrend": 0.42, "downtrend": 0.42, "high_vol_spike": 0.16},
+    "high_vol_spike": {"chop_range": 0.50, "uptrend": 0.25, "downtrend": 0.25}
+  },
+  "benchmark_targets": {
+    "vol_1m_pct_min": 0.03,
+    "vol_1m_pct_max": 0.18,
+    "vol_15m_pct_min": 0.12,
+    "vol_15m_pct_max": 0.65,
+    "vol_4h_pct_min": 0.45,
+    "vol_4h_pct_max": 2.50,
+    "excess_kurtosis_min": 1.0,
+    "abs_ret_ac1_min": 0.05,
+    "vol_move_corr_min": 0.10,
+    "diurnal_ratio_min": 1.30,
+    "wick_ratio_pct_min": 0.02,
+    "wick_ratio_pct_max": 0.20,
+    "funding_mean_bps": 1.0,
+    "funding_std_bps_max": 6.0
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "kind": "activity_gate",
+  "passed": false,
+  "reasons": [
+    "LOW_VOLATILITY_15M",
+    "LOW_VOLATILITY_4H"
+  ]
+}

@@ -154,6 +154,21 @@ class FakeExchange:
             raise self.error
         return {"fundingRate": 0.0001}
 
+    def load_scenario(self, scenario_dir: Path) -> dict[str, Any]:
+        """Populate FakeExchange candles, ticks, and funding from a synthetic_data scenario folder."""
+        from synthetic_data.builders import load_dataset, resample_ohlcv
+
+        ds = load_dataset(scenario_dir)
+        self.candles["1m"] = ds["candles_1m"]
+        self.candles["15m"] = resample_ohlcv(ds["candles_1m"], "15m")
+        self.candles["4h"] = resample_ohlcv(ds["candles_1m"], "4h")
+        self.trades.clear()
+        for t in ds["trades"]:
+            min_open = (int(t["timestamp"]) // 60_000) * 60_000
+            self.trades.setdefault(min_open, []).append(t)
+        self.funding_history = ds["funding"]
+        return ds
+
 
 # --- Fake Gemini ---
 

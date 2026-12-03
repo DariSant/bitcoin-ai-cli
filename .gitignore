@@ -10,3 +10,6 @@ quota_state.json
 last_run.json
 venv/
 *.egg-info/
+synthetic_data/output/
+synthetic_data/.cache/
+research/eval_cache/

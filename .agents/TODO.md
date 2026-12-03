@@ -52,6 +52,14 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Add paginated 1m candles, tick fetcher, and funding history in `btc_cli/data.py` + `resolve_trade` (`UNRESOLVED` / `UNRESOLVED_DATA_GAP`, `TIME_EXIT`, MAE/MFE, net PnL & R-multiple) in `btc_cli/ledger.py`.
 - [x] Wire Activity Gate, equity sizing, 1m+tick resolution, stale-gate `check-setup` warning, and UTC rotating `logs/app.log` into `pipeline.py` / `logging_setup.py` / `console.py` and run full Section 8 gates.
 
-## Phase 5B — Synthetic Data Harness & Mechanical Backtester *(Next)*
+## Phase 5B — Synthetic Data Harness, Mechanical Backtest & Editorial HTML Report
 
-- [ ] Implement `synthetic_data/` scenario fixtures (`scenarios/`), block bootstrap + regime generator, and walk-forward rule backtester (`research/backtest_rules.py`).
+- [x] Add `.gitignore` exclusions (`synthetic_data/output/`, `synthetic_data/.cache/`, `research/eval_cache/`) and `.agents/skills/report-design-taste/SKILL.md`.
+- [x] Build `synthetic_data/` (`builders.py`, `calibrate.py`, `generate.py`, `validate.py`, `make_scenarios.py`, `params/btc_usdtm_baseline.json`, and 6 committed `scenarios/*/expected.json` fixtures) + `FakeExchange.load_scenario`.
+- [x] Build Layer 1 `research/backtest_rules.py`, Layer 2/3 cached `research/eval_models.py`, and editorial HTML generator `research/render_report.py`.
+- [x] Add `tests/test_synthetic_data.py`, generate 60-day preview dataset + dry-run HTML viability report (`research/results/synthetic_viability_report.html`), and run all Section 8 gates.
+- [x] Wire Python `candidate_targets` (`estimated_net_rr` / `clears_min_rr`) into `volume-liquidity` & Orchestrator prompts to eliminate avoidable `RR_TOO_LOW` rejections, and add public OOS historical replay loader (`research/fetch_history_dataset.py`).
+
+## Phase 6 — Oracle Cloud Deployment & `1.0` Freeze *(Next)*
+
+- [ ] Provision `eu-madrid-1` ARM64 VM, add `deploy/` systemd service/timers, Telegram alerts, healthchecks heartbeat, and lock `strategy_version = "1.0"`.

@@ -583,8 +583,9 @@ def run_cycle(
     try:
         client = agents.make_client(api_key)
 
+        targets = trade_operator.candidate_targets(data_4h, data_15m, current_price, liq_15m=liq_15m, liq_4h=liq_4h)
         tech_payload = agents.build_tech_payload(data_4h, data_15m)
-        vol_payload = agents.build_vol_payload(data_4h, data_15m)
+        vol_payload = agents.build_vol_payload(data_4h, data_15m, candidate_targets=targets)
         liq_payload = agents.build_liquidation_payload(liq_15m, liq_4h)
 
         # --- Subagent 1: Technical Analyst ---
@@ -642,7 +643,9 @@ def run_cycle(
         for strategy in strategies_free:
             label = strategy.capitalize()
             orch_role = f"orchestrator_{strategy}"
-            orch_prompt = agents.build_skill_orchestrator_prompt(strategy, tech_report, vol_report, liq_report, current_price)
+            orch_prompt = agents.build_skill_orchestrator_prompt(
+                strategy, tech_report, vol_report, liq_report, current_price, candidate_targets=targets,
+            )
             with console.status(f"[bold cyan]Orchestrator ({label}) Thinking...[/bold cyan]", spinner="dots"):
                 orch_text, orch_model = agents.query_llm_with_quota(
                     client, orch_prompt, agents.OrchestratorSchema, orch_role, coordinator, ticker=symbol, now_utc=now,
