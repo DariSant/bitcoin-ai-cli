@@ -29,7 +29,7 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 - [x] Translated & documented Strategy 0.5 candidate `EST2` (`research/candidates/est2_ema_structure.{pine,md}`); kept out of frozen Strategy 0.4.
 - [ ] Schedule daily Windows shadow-trade resolution (`BTC_CLI\experiment_resolve`) and/or run R1/R2 historical replays while waiting for `eu-madrid-1` VM capacity.
 - [ ] Provision `eu-madrid-1` ARM64 VM and configure environment (`uv`, `.env`, `BTC_CLI_DATA_DIR`, timezone UTC).
-- [ ] Add `deploy/linux/` systemd service & 30-minute timer units (`btc-cli-run.service`, `btc-cli-run.timer`, resolve, check, backup) plus log rotation.
+- [x] Add `deploy/linux/` (`setup.sh`, systemd timers `btc-cli-run`, `btc-cli-resolve`, `btc-cli-check`, `btc-cli-backup`, `logrotate-btc-cli`, and `README.md`) with strict LF line endings (`tests/test_deploy_linux.py`).
 - [x] Dead-man's-switch heartbeat (`btc_cli/heartbeat.py` + `HEALTHCHECKS_PING_URL`).
 - [ ] Optional: add Telegram alerts.
 - [ ] Lock `strategy_version = "1.0"` only after the paper study's day-28 decision (`execution_plan/TESTING_PLAN.md`).

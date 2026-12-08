@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Bitcoin AI CLI cycle every 30 minutes at :00:30 and :30:30 UTC
+
+[Timer]
+OnCalendar=*:0/30:30
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

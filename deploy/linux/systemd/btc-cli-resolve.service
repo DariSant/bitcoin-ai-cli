@@ -1,0 +1,18 @@
+[Unit]
+Description=Bitcoin AI CLI Daily Shadow Experiment Trade Resolver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/btc-cli
+EnvironmentFile=/etc/btc-cli/env
+ExecStart=/home/ubuntu/.local/bin/uv run app.py experiment resolve
+SuccessExitStatus=0 3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

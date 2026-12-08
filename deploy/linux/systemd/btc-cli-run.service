@@ -1,0 +1,18 @@
+[Unit]
+Description=Bitcoin AI CLI Autonomous Paper-Trading & Experiment Cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/btc-cli
+EnvironmentFile=/etc/btc-cli/env
+ExecStart=/home/ubuntu/.local/bin/uv run app.py run
+SuccessExitStatus=0 3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

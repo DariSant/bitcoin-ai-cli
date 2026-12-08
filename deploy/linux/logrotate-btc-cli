@@ -1,0 +1,9 @@
+/var/lib/btc-cli/logs/*.log /var/lib/btc-cli/error.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
