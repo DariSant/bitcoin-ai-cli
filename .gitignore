@@ -7,9 +7,13 @@ output_beta/
 logs/
 run.lock
 quota_state.json
+model_roster.json
 last_run.json
 venv/
 *.egg-info/
 synthetic_data/output/
 synthetic_data/.cache/
 research/eval_cache/
+
+# Raw Google Cloud quota answers name the project (research/probe_cloud_quotas.py --dump)
+research/results/cloud_quotas_*.json

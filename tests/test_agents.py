@@ -234,3 +234,125 @@ def test_vol_payload_and_orchestrator_prompt_include_candidate_targets_when_give
     )
     assert "OPERATOR-VALIDATED TARGET CANDIDATES" in orch_prompt
     assert "4h_poc" in orch_prompt
+
+
+def _usage_lines() -> list[dict]:
+    path = config.LOGS_DIR / "token_usage.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_each_successful_call_logs_its_token_usage(gemini, monkeypatch):
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(prompt_token_count=1800, candidates_token_count=400, thoughts_token_count=900, total_token_count=3100)
+    monkeypatch.setattr(gemini, "_generate_content", lambda model, contents, config=None: SimpleNamespace(text="answer", usage_metadata=usage))
+    monkeypatch.setattr(gemini.models, "generate_content", gemini._generate_content)
+
+    assert ask(gemini) == ("answer", PRIMARY_MODEL)
+
+    [line] = _usage_lines()
+    assert line["role"] == "agent_test"
+    assert line["model"] == PRIMARY_MODEL
+    assert (line["prompt_tokens"], line["output_tokens"], line["thinking_tokens"], line["total_tokens"]) == (1800, 400, 900, 3100)
+
+
+def test_a_reply_without_usage_data_still_logs_and_never_fails_the_call(gemini):
+    gemini.script = ["answer"]  # the fake reply has no usage_metadata
+
+    assert ask(gemini) == ("answer", PRIMARY_MODEL)
+    [line] = _usage_lines()
+    assert line["total_tokens"] is None
+
+
+def test_a_broken_token_log_never_fails_the_call(gemini, monkeypatch):
+    def broken(record):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(agents.storage, "append_token_usage", broken)
+    gemini.script = ["answer"]
+
+    assert ask(gemini) == ("answer", PRIMARY_MODEL)
+
+
+def test_after_the_last_retry_the_real_server_error_is_raised(gemini, monkeypatch):
+    # Regression 2026-12-04: a bare `raise` outside the except block raised
+    # "RuntimeError: No active exception to reraise" instead of the 504.
+    gemini.script = [server_error(504), server_error(504), server_error(504)]
+    with pytest.raises(errors.ServerError) as caught:
+        agents._generate(gemini, PRIMARY_MODEL, "prompt", None, "agent_test")
+    assert caught.value.code == 504
+
+
+def _core_peak():
+    from datetime import datetime, timezone
+    return datetime(2026, 12, 3, 14, 0, tzinfo=timezone.utc)  # 15:00 Paris
+
+
+def test_a_busy_model_is_skipped_for_this_call_but_not_ruled_out_for_the_day(gemini, tmp_path):
+    from btc_cli.quota_router import QuotaCoordinator
+
+    coord = QuotaCoordinator(tmp_path / "quota_state.json")
+    now = _core_peak()
+    first = coord.select_model("orchestrator_greedy", now)
+    gemini.script = [server_error(504), server_error(504), server_error(504), "answer"]
+
+    text, used = agents.query_llm_with_quota(gemini, "prompt", None, "orchestrator_greedy", coord, now_utc=now)
+
+    assert text == "answer" and used != first
+    assert coord.remaining(first, now) > 0  # still usable on the next cycle
+    assert coord.daily_plan_summary(now)["alerts"] == []
+
+
+def test_a_retired_model_404_is_ruled_out_for_the_day(gemini, tmp_path):
+    from btc_cli.quota_router import QuotaCoordinator
+
+    coord = QuotaCoordinator(tmp_path / "quota_state.json")
+    now = _core_peak()
+    first = coord.select_model("orchestrator_greedy", now)
+    gemini.script = [client_error(404), "answer"]
+
+    text, used = agents.query_llm_with_quota(gemini, "prompt", None, "orchestrator_greedy", coord, now_utc=now)
+
+    assert text == "answer" and used != first
+    assert coord.remaining(first, now) == 0
+
+
+def _quota_429(quota_id: str, value: str, retry_delay: str) -> errors.ClientError:
+    return errors.ClientError(429, {"error": {
+        "code": 429, "message": "quota exceeded", "status": "RESOURCE_EXHAUSTED",
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id, "quotaValue": value}]},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay},
+        ],
+    }})
+
+
+def test_a_per_minute_429_skips_the_model_for_this_call_only(gemini, tmp_path):
+    # Free-tier Flash models allow 5 requests a minute: hitting that is not a used-up day.
+    from btc_cli.quota_router import QuotaCoordinator
+
+    coord = QuotaCoordinator(tmp_path / "quota_state.json")
+    now = _core_peak()
+    first = coord.select_model("orchestrator_greedy", now)
+    gemini.script = [_quota_429("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "5", "120s"), "answer"]
+
+    text, used = agents.query_llm_with_quota(gemini, "prompt", None, "orchestrator_greedy", coord, now_utc=now)
+
+    assert text == "answer" and used != first
+    assert coord.remaining(first, now) > 0
+    assert coord.daily_plan_summary(now)["alerts"] == []
+
+
+def test_a_per_day_429_still_rules_the_model_out_for_the_day(gemini, tmp_path):
+    from btc_cli.quota_router import QuotaCoordinator
+
+    coord = QuotaCoordinator(tmp_path / "quota_state.json")
+    now = _core_peak()
+    first = coord.select_model("orchestrator_greedy", now)
+    gemini.script = [_quota_429("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "20", "3600s"), "answer"]
+
+    agents.query_llm_with_quota(gemini, "prompt", None, "orchestrator_greedy", coord, now_utc=now)
+
+    assert coord.remaining(first, now) == 0

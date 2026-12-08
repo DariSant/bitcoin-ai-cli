@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from btc_cli import config, storage
+from btc_cli import config, model_roster, storage
 
 TIER_ORDER: tuple[str, ...] = ("tier_0", "tier_1", "tier_2", "tier_3_wide")
 ORCHESTRATOR_ROLES: tuple[str, ...] = ("orchestrator_defensive", "orchestrator_greedy")
@@ -72,17 +72,19 @@ def model_tier(model: str | None) -> str | None:
     """Return the tier key owning `model`, or None if unlisted."""
     if model is None:
         return None
+    tiers = model_roster.active_tiers()
     for tier in TIER_ORDER:
-        if model in config.GEMINI_TIERS.get(tier, ()):
+        if model in tiers.get(tier, ()):
             return tier
     return None
 
 
 def _ordered_tier_models(start_tier: str = "tier_0") -> list[str]:
     start_idx = TIER_ORDER.index(start_tier) if start_tier in TIER_ORDER else 0
+    tiers = model_roster.active_tiers()
     ordered: list[str] = []
     for tier in TIER_ORDER[start_idx:]:
-        ordered.extend(config.GEMINI_TIERS.get(tier, ()))
+        ordered.extend(tiers.get(tier, ()))
     return ordered
 
 
@@ -100,7 +102,7 @@ def build_daily_chart(
       5. off_peak Orchestrator (tier_3_wide, or surplus higher tiers if configured)
       6. off_peak Subagents (tier_3_wide)
     """
-    limits = dict(config.GEMINI_MODEL_LIMITS if model_limits is None else model_limits)
+    limits = dict(model_roster.active_limits() if model_limits is None else model_limits)
     skip = set(excluded)
     budget = {m: (0 if m in skip else max(0, int(limits.get(m, 0)))) for m in limits}
 
@@ -123,7 +125,7 @@ def build_daily_chart(
         ("off_peak", SUBAGENT_ROLES, "tier_3_wide"),
     )
 
-    fallback_model = config.GEMINI_TIERS["tier_3_wide"][0]
+    fallback_model = model_roster.active_tiers()["tier_3_wide"][0]
 
     def _take_best(start_tier: str) -> str:
         # Try preferred tier downward first; if empty, check remaining wide fallback.
@@ -164,6 +166,7 @@ class QuotaCoordinator:
     def _fresh_state(day_key: str) -> dict[str, Any]:
         return {
             "quota_day": day_key,
+            "roster_id": model_roster.roster_id(),
             "daily_chart": build_daily_chart(),
             "used": {},
             "exhausted": [],
@@ -185,6 +188,7 @@ class QuotaCoordinator:
                     chart = raw_chart if isinstance(raw_chart, dict) and raw_chart else build_daily_chart()
                     self._state = {
                         "quota_day": str(raw.get("quota_day", day_key)),
+                        "roster_id": raw.get("roster_id"),
                         "daily_chart": chart,
                         "used": {str(k): int(v) for k, v in dict(raw.get("used", {})).items()},
                         "exhausted": [str(m) for m in list(raw.get("exhausted", []))],
@@ -201,6 +205,13 @@ class QuotaCoordinator:
             self._state = self._fresh_state(day_key)
             if not read_only:
                 self._save()
+        elif self._state.get("roster_id") != model_roster.roster_id():
+            # The model scout wrote a new roster after today's chart was built: rebuild the chart
+            # from it, keeping today's usage counts, exhausted models and alerts.
+            self._state["roster_id"] = model_roster.roster_id()
+            self._state["daily_chart"] = build_daily_chart()
+            if not read_only:
+                self._save()
 
     def _save(self) -> None:
         if self._damaged_disk:
@@ -215,7 +226,7 @@ class QuotaCoordinator:
         observed = self._state["observed_limits"].get(model)
         if observed is not None:
             return int(observed)
-        return int(config.GEMINI_MODEL_LIMITS.get(model, 0))
+        return int(model_roster.active_limits().get(model, 0))
 
     def remaining(self, model: str, now_utc: datetime | None = None, read_only: bool = False) -> int:
         day_key = quota_day_key(now_utc)
@@ -324,8 +335,9 @@ class QuotaCoordinator:
         peak_dt = utc_dt.astimezone(ZoneInfo(config.PEAK_TIMEZONE))
         current_slot = slot_key(utc_dt)
         models_status: dict[str, dict[str, Any]] = {}
+        tiers = model_roster.active_tiers()
         for tier in TIER_ORDER:
-            for model in config.GEMINI_TIERS.get(tier, ()):
+            for model in tiers.get(tier, ()):
                 limit = self._limit_for(model)
                 used = int(self._state["used"].get(model, 0))
                 exhausted = model in self._state["exhausted"]

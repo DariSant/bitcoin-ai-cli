@@ -21,7 +21,7 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
-from btc_cli import agents, config, data, ledger, liquidation, report, storage, trade_operator
+from btc_cli import agents, config, data, ledger, liquidation, model_scout, report, storage, trade_operator
 from btc_cli.console import (
     console,
     render_execution_ticket,
@@ -34,7 +34,7 @@ from btc_cli.console import (
     render_technical_report,
     render_volume_report,
 )
-from btc_cli.indicators import calculate_indicators, compute_rvol, evaluate_activity_gate
+from btc_cli.indicators import calculate_indicators, compute_rvol, evaluate_activity_gate, with_live_price
 from btc_cli.quota_router import QuotaCoordinator, window_for_hour
 
 
@@ -490,6 +490,8 @@ def run_cycle(
     active_exchange = exchange_id or config.EXCHANGE_ID
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     now_ms = int(now.timestamp() * 1000)
+    # Once per quota day, shortly after Google's reset: find the best models that answer today.
+    model_scout.ensure_today(now)
     coordinator = QuotaCoordinator()
     paris_hour = now.astimezone(ZoneInfo(config.PEAK_TIMEZONE)).hour
     quota_window = window_for_hour(paris_hour)
@@ -561,6 +563,10 @@ def run_cycle(
         current_price = data.fetch_futures_ticker_price(symbol=symbol, exchange_id=active_exchange)
         liq_15m = _safe_liquidation_map(symbol, "15m", current_price, df_15m, now_ms, http_client)
         liq_4h = _safe_liquidation_map(symbol, "4h", current_price, df_4h, now_ms, http_client)
+        # Indicators stay on closed candles; price-dependent fields use the live price (strategy 0.4).
+        data_4h = with_live_price(data_4h, current_price)
+        data_15m = with_live_price(data_15m, current_price)
+        targets = trade_operator.candidate_targets(data_4h, data_15m, current_price, liq_15m=liq_15m, liq_4h=liq_4h)
     except Exception as e:
         logging.error("Autonomous cycle failed while fetching futures metrics", exc_info=True)
         _write_heartbeat(
@@ -569,6 +575,31 @@ def run_cycle(
         )
         typer.secho("\n❌ Error: Could not fetch futures market metrics. Check error.log for details.\n", fg=typer.colors.RED, bold=True)
         raise typer.Exit(code=1)
+
+    # Target gate (strategy 0.4): if no target on either side clears net R:R, no verdict could become
+    # a trade, so the cycle stops here without any Gemini call.
+    sides = trade_operator.tradeable_sides(targets)
+    if not any(sides.values()):
+        best_rr = {
+            side: max((c["estimated_net_rr"] for c in targets[side] if c.get("within_reach") and c.get("estimated_net_rr") is not None), default=None)
+            for side in ("long", "short")
+        }
+        console.print(
+            f"[yellow]No target clears the minimum net R:R ({config.MIN_RR_NET}) on either side "
+            f"(best long {best_rr['long']}, best short {best_rr['short']}). Skipping AI cycle.[/yellow]"
+        )
+        for s in strategies_free:
+            strategies_summary[s] = {"position": "FREE", "action": "NO_FEASIBLE_TARGET"}
+            storage.append_decision_record({
+                "timestamp_utc": storage.utc_iso(now), "strategy": s, "symbol": symbol,
+                "action": "NO_FEASIBLE_TARGET", "verdict": None, "best_net_rr": best_rr, "models_used": {},
+            })
+        _write_heartbeat(
+            now, symbol, active_exchange,
+            "PARTIAL_ERROR" if failed else "NO_FEASIBLE_TARGET",
+            quota_window, {}, strategies_summary, coordinator.daily_plan_summary(now)["alerts"],
+        )
+        return failed
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -583,7 +614,6 @@ def run_cycle(
     try:
         client = agents.make_client(api_key)
 
-        targets = trade_operator.candidate_targets(data_4h, data_15m, current_price, liq_15m=liq_15m, liq_4h=liq_4h)
         tech_payload = agents.build_tech_payload(data_4h, data_15m)
         vol_payload = agents.build_vol_payload(data_4h, data_15m, candidate_targets=targets)
         liq_payload = agents.build_liquidation_payload(liq_15m, liq_4h)
@@ -701,11 +731,22 @@ def run_cycle(
             equity_usd = trade_operator.current_equity(history)
 
             threat_level = data_15m["calculated_support"] if verdict == "GO LONG" else data_15m["calculated_resistance"]
-            raw_magnet = vol_report.get("magnet_target", "")
-            magnet_target = trade_operator.parse_magnet_target(raw_magnet)
-            if magnet_target is None:
-                magnet_target = data_15m["poc_price"]
-                console.print(f"[yellow]Warning: Could not parse Volume Magnet '{raw_magnet}'. Falling back to POC.[/yellow]")
+            # Strategy 0.4: the target is the closest Python-checked candidate on the chosen side,
+            # not the Volume analyst's free-text magnet (kept in the records for reference only).
+            chosen = trade_operator.select_target(targets, verdict)
+            if chosen is None:
+                rejection_reason = "NO_VALID_TARGET_FOR_SIDE"
+                console.print(f"[yellow]{label} chose {verdict}, but no target on that side clears net R:R. Rejected.[/yellow]")
+                strategies_summary[strategy] = {
+                    "position": "FREE", "action": "REJECTED", "verdict": verdict, "rejection_reason": rejection_reason,
+                }
+                storage.append_decision_record({
+                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                    "action": "REJECTED", "verdict": verdict, "rejection_reason": rejection_reason,
+                    "models_used": strat_models,
+                })
+                continue
+            magnet_target = float(chosen["price"])
 
             order = trade_operator.compute_order(
                 verdict,
@@ -738,7 +779,9 @@ def run_cycle(
                 "atr_14": data_15m["atr_14"],
                 "atr_4h": data_4h["atr_14"],
                 "agent_1_threat_level": threat_level,
-                "agent_2_magnet_target": magnet_target,
+                "target_price": magnet_target,
+                "target_label": chosen["label"],
+                "volume_magnet_text": vol_report.get("magnet_target"),
             }
             operator_report = trade_operator.build_operator_report(current_price, order)
             now_local = storage.local_now(now)

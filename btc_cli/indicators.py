@@ -141,19 +141,12 @@ def calculate_indicators(df: pd.DataFrame, timeframe: str) -> dict:
     ema_144 = float(last_row['EMA_144'])
     atr_14 = float(last_row['ATR_14'])
 
-    poc_price, val, vah = compute_volume_profile(work, atr_14)
+    # The profile only looks at the recent window that matters for a <= 24h trade (strategy 0.4).
+    lookback = config.VP_LOOKBACK.get(timeframe)
+    profile_df = work.tail(lookback) if lookback else work
+    poc_price, val, vah = compute_volume_profile(profile_df, atr_14)
 
-    distance_to_144_ema_percent = ((current_price - ema_144) / ema_144) * 100.0
-    distance_to_poc_percent = ((current_price - poc_price) / poc_price) * 100.0 if poc_price else 0.0
-
-    if current_price > vah:
-        price_to_va_status = "BREAKING_ABOVE_VAH"
-    elif current_price < val:
-        price_to_va_status = "BREAKING_BELOW_VAL"
-    else:
-        price_to_va_status = "INSIDE_VALUE"
-
-    return {
+    result = {
         'price': current_price,
         'calculated_resistance': float(last_row['swing_high']),
         'calculated_support': float(last_row['swing_low']),
@@ -169,10 +162,40 @@ def calculate_indicators(df: pd.DataFrame, timeframe: str) -> dict:
         'atr_14': atr_14,
         'vah': float(vah),
         'val': float(val),
-        'dist_144_percent': float(distance_to_144_ema_percent),
-        'dist_poc_percent': float(distance_to_poc_percent),
-        'va_status': price_to_va_status,
     }
+    result.update(_price_relations(current_price, ema_144, float(poc_price), float(val), float(vah)))
+    return result
+
+
+def _price_relations(price: float, ema_144: float, poc: float, val: float, vah: float) -> dict:
+    """The fields that depend on where price is now: distance to EMA 144 and POC, and Value Area status."""
+    if price > vah:
+        status = "BREAKING_ABOVE_VAH"
+    elif price < val:
+        status = "BREAKING_BELOW_VAL"
+    else:
+        status = "INSIDE_VALUE"
+    return {
+        'dist_144_percent': float((price - ema_144) / ema_144 * 100.0),
+        'dist_poc_percent': float((price - poc) / poc * 100.0) if poc else 0.0,
+        'va_status': status,
+    }
+
+
+def with_live_price(data: dict, live_price: float) -> dict:
+    """A copy of `data` whose price-dependent fields use the live price instead of the last closed candle.
+
+    Indicators (EMA, RSI, ATR, swing levels, Volume Profile) stay on closed candles; only `price`,
+    `dist_144_percent`, `dist_poc_percent` and `va_status` move. The closed close is kept as
+    `closed_candle_price`. Without this, a 4h reading can be up to 4 hours old (strategy 0.4).
+    """
+    if not live_price or live_price <= 0:
+        return dict(data)
+    out = dict(data)
+    out['closed_candle_price'] = data['price']
+    out['price'] = float(live_price)
+    out.update(_price_relations(float(live_price), data['ema_144'], data['poc_price'], data['val'], data['vah']))
+    return out
 
 
 def compute_rvol(df_15m: pd.DataFrame, lookback_days: int | None = None) -> float | None:

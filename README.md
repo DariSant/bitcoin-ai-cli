@@ -59,6 +59,14 @@ Create `.env` in the project root (Git-ignored):
 GEMINI_API_KEY=paste_your_key_here
 ```
 
+Optional: let the daily model scout read Google's own free-tier limit for each model. This needs a
+read-only service-account key on the Google Cloud project behind your API key; setup steps are in
+`research/probe_cloud_quotas.md`. Keep the key file outside the repo and add its path:
+
+```text
+GEMINI_QUOTA_KEY_FILE=C:\Users\you\.config\btc-cli\quota-reader.json
+```
+
 Verify installation offline:
 
 ```bash

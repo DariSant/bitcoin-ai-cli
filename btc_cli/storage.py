@@ -348,6 +348,22 @@ def append_system_health(health_payload: dict) -> None:
         f.write(json.dumps(health_payload) + "\n")
 
 
+def append_model_scout_report(record: dict) -> None:
+    """Append one JSON line to logs/model_scout.jsonl (one line per scout run)."""
+    log_dir = pathlib.Path(config.LOGS_DIR)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with open(log_dir / "model_scout.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def append_token_usage(record: dict) -> None:
+    """Append one JSON line to logs/token_usage.jsonl in the data folder (one line per successful Gemini call)."""
+    log_dir = pathlib.Path(config.LOGS_DIR)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with open(log_dir / "token_usage.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 # --- v2 Records, Backward Readers, Decision Journal & Heartbeat ---
 
 

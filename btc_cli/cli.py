@@ -9,7 +9,7 @@ from google import genai
 from rich import box
 from rich.panel import Panel
 
-from btc_cli import pipeline, storage
+from btc_cli import heartbeat, pipeline, storage
 from btc_cli.console import console
 
 # Create the Typer app instance
@@ -54,8 +54,35 @@ def run_command(
     """Execute one full autonomous trading cycle (resolve open trades -> 3 subagents -> Orchestrator -> Operator)."""
     run_def, run_greed = _strategy_flags(def_flag, greed_flag)
     with _one_run_at_a_time("run"):
-        if pipeline.run_cycle(symbol, run_def=run_def, run_greed=run_greed):
+        heartbeat.ping("start", f"run {symbol}")
+        try:
+            failed = pipeline.run_cycle(symbol, run_def=run_def, run_greed=run_greed)
+        except typer.Exit as exc:
+            summary = heartbeat.format_cycle_summary(storage.read_last_run()) or f"exit {exc.exit_code}"
+            heartbeat.ping("fail" if exc.exit_code != 0 else "success", summary)
+            raise
+        except Exception as exc:
+            heartbeat.ping("fail", f"Unhandled {type(exc).__name__}")
+            raise
+
+        summary = heartbeat.format_cycle_summary(storage.read_last_run())
+        if failed:
+            heartbeat.ping("fail", summary)
             raise typer.Exit(code=1)
+        heartbeat.ping("success", summary)
+
+
+@app.command("scout-models")
+def scout_models_command():
+    """Check now which Gemini models answer, rank them into tiers and save the roster (normally automatic, once a day)."""
+    from btc_cli import model_scout
+
+    with _one_run_at_a_time("scout-models"):
+        roster = model_scout.run_scout()
+    if roster is None:
+        console.print("[red]Model scout could not build a roster (see error.log); the previous roster stays in use.[/red]")
+        raise typer.Exit(code=1)
+    model_scout.render_roster(roster)
 
 
 @app.command("status")

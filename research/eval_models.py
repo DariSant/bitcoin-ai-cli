@@ -31,7 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from btc_cli import agents, config, ledger, liquidation, trade_operator
-from btc_cli.indicators import calculate_indicators, compute_rvol, evaluate_activity_gate
+from btc_cli.indicators import calculate_indicators, compute_rvol, evaluate_activity_gate, with_live_price
 from synthetic_data.builders import load_dataset, resample_ohlcv
 from synthetic_data.generate import regime_at_bar
 
@@ -328,7 +328,8 @@ def build_stratified_panel(
             "timestamp_utc": datetime.fromtimestamp(t_ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z"),
             "regime": item["regime"],
             "price": price,
-            "data_4h": item["d4h"],
+            # Same as the live cycle (strategy 0.4): 4h price-dependent fields use the price at the state time.
+            "data_4h": with_live_price(item["d4h"], price),
             "data_15m": item["d15m"],
             "liq_15m": liq_15m,
             "liq_4h": liq_4h,
@@ -500,6 +501,7 @@ def _call_with_retry(
                 config=config_dict,
             )
             latency_ms = int((time.perf_counter() - t0) * 1000)
+            agents.record_token_usage(resp, model, "research")
             return resp.text, latency_ms
         except errors.APIError as err:
             print(f"[live] {model} attempt {attempt}/{max_attempts} failed after {time.perf_counter() - t0:.1f}s: HTTP {getattr(err, 'code', None)}", file=sys.stderr, flush=True)
@@ -632,17 +634,28 @@ def _call_tier3_with_cascade(
     raise ModelQuotaError(f"tier_3_wide unavailable after cooldown rounds: {last_err}")
 
 
-def _evaluate_operator_and_resolve(snap: dict[str, Any], verdict: str, vol_report: dict[str, str]) -> dict[str, Any]:
+def _evaluate_operator_and_resolve(
+    snap: dict[str, Any], verdict: str, vol_report: dict[str, str], targets: dict[str, list[dict]]
+) -> dict[str, Any]:
     if verdict == "SIT ON HANDS":
         return {"action": "SIT_ON_HANDS", "rejection_reason": None, "result": None, "pnl_net": 0.0, "r_multiple": 0.0}
 
     price = snap["price"]
     d15, d4 = snap["data_15m"], snap["data_4h"]
     threat = d15["calculated_support"] if verdict == "GO LONG" else d15["calculated_resistance"]
-    magnet = trade_operator.parse_magnet_target(vol_report.get("magnet_target", ""))
-    magnet_parsed = magnet is not None
-    if magnet is None:
-        magnet = d15["poc_price"]
+    # Strategy 0.4, as in the live pipeline: target = closest Python-checked candidate on the chosen side.
+    magnet_parsed = trade_operator.parse_magnet_target(vol_report.get("magnet_target", "")) is not None
+    chosen = trade_operator.select_target(targets, verdict)
+    if chosen is None:
+        return {
+            "action": "REJECTED",
+            "magnet_parsed": magnet_parsed,
+            "rejection_reason": "NO_VALID_TARGET_FOR_SIDE",
+            "result": None,
+            "pnl_net": 0.0,
+            "r_multiple": 0.0,
+        }
+    magnet = float(chosen["price"])
 
     order = trade_operator.compute_order(verdict, price, d15["atr_14"], threat, magnet, atr_4h=d4["atr_14"])
     if order is None or not order.valid:
@@ -872,7 +885,7 @@ def run_evaluation(
                     orch, lat = _simulate_orchestrator_reply(strat, m, snap, tech, vol, liq, rng)
                     schema_checks["total"] += 1
                     schema_checks["valid"] += 1
-                    outcome = _evaluate_operator_and_resolve(snap, orch["final_verdict"], vol)
+                    outcome = _evaluate_operator_and_resolve(snap, orch["final_verdict"], vol, targets)
                     per_model_orch[m] = {"status": "OK", "report": orch, "latency_ms": lat, "outcome": outcome}
                     if is_golden:
                         tier_results[m]["verdicts"][f"{sid}:{strat}"] = orch["final_verdict"]
@@ -907,7 +920,7 @@ def run_evaluation(
                     try:
                         orch = agents.parse_reply(o_txt, agents.OrchestratorSchema, f"orchestrator_{strat}")
                         schema_checks["valid"] += 1
-                        outcome = _evaluate_operator_and_resolve(snap, orch["final_verdict"], vol)
+                        outcome = _evaluate_operator_and_resolve(snap, orch["final_verdict"], vol, targets)
                         per_model_orch[m] = {"status": "OK", "actual_model": used_m, "report": orch, "latency_ms": lat, "outcome": outcome}
                         if is_golden:
                             tier_results[m]["verdicts"][f"{sid}:{strat}"] = orch["final_verdict"]

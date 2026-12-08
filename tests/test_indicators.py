@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from btc_cli import config
-from btc_cli.indicators import calculate_indicators, compute_rvol, compute_volume_profile, evaluate_activity_gate
+from btc_cli.indicators import calculate_indicators, compute_rvol, compute_volume_profile, evaluate_activity_gate, with_live_price
 
 
 def _make_ohlcv_df(count: int = 200, base_price: float = 0.12, step: float = 0.0005, base_vol: float = 1000.0) -> pd.DataFrame:
@@ -94,3 +94,36 @@ def test_evaluate_activity_gate_checks_rvol_and_volatility_thresholds(monkeypatc
     # Disabled gate passes everything
     monkeypatch.setattr(config, "ACTIVITY_GATE_ENABLED", False)
     assert evaluate_activity_gate({"price": 70000.0, "atr_14": 10.0}, {"price": 70000.0, "atr_14": 1.0}, rvol=0.1).passed is True
+
+
+def test_with_live_price_moves_only_the_price_dependent_fields():
+    closed = {
+        "price": 50589.7, "ema_144": 62961.5, "poc_price": 54000.0, "val": 50621.45, "vah": 56000.0,
+        "rsi_13": 28.3, "atr_14": 1917.2, "va_status": "BREAKING_BELOW_VAL",
+        "dist_144_percent": -19.65, "dist_poc_percent": -6.3,
+    }
+    live = with_live_price(closed, 51640.2)
+
+    assert live["price"] == 51640.2
+    assert live["closed_candle_price"] == 50589.7
+    assert live["va_status"] == "INSIDE_VALUE"  # the closed 4h candle said BREAKING_BELOW_VAL
+    assert live["dist_144_percent"] == pytest.approx((51640.2 - 62961.5) / 62961.5 * 100)
+    assert live["rsi_13"] == 28.3 and live["atr_14"] == 1917.2  # indicators stay on closed candles
+    assert closed["price"] == 50589.7  # input not mutated
+
+
+def test_volume_profile_only_uses_the_configured_recent_window(monkeypatch):
+    # 400 old candles trading near 0.30, then 200 recent ones near 0.12: with a 200-candle window the
+    # POC must sit in the recent range, not the old one.
+    old = _make_ohlcv_df(count=400, base_price=0.30, step=0.0001, base_vol=5000.0)
+    recent = _make_ohlcv_df(count=200, base_price=0.12, step=0.0001)
+    recent["timestamp"] = recent["timestamp"] + int(old["timestamp"].iloc[-1]) + 900_000
+    df = pd.concat([old, recent], ignore_index=True)
+
+    monkeypatch.setitem(config.VP_LOOKBACK, "15m", 200)
+    windowed = calculate_indicators(df, "15m")
+    monkeypatch.setitem(config.VP_LOOKBACK, "15m", 10_000)
+    full = calculate_indicators(df, "15m")
+
+    assert windowed["poc_price"] < 0.2
+    assert full["poc_price"] > 0.2

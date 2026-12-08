@@ -308,6 +308,11 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
     monkeypatch.setattr(config, "MOCK_DIR", tmp_path / "mock_json")
     monkeypatch.setattr(config, "QUOTA_STATE_FILE", tmp_path / "quota_state.json")
     monkeypatch.setattr(config, "LAST_RUN_FILE", tmp_path / "last_run.json")
+    # The daily model scout makes probe calls; tests that want it turn it on explicitly.
+    monkeypatch.setattr(config, "SCOUT_ENABLED", False)
+    # Never read Google's quota limits over the network, even if .env sets the quota-reader key.
+    monkeypatch.delenv("GEMINI_QUOTA_KEY_FILE", raising=False)
+    monkeypatch.delenv("HEALTHCHECKS_PING_URL", raising=False)
     # The run lock is not data: keep it out of tmp_path so the file listings in snapshots are unchanged.
     monkeypatch.setattr(config, "LOCK_FILE", tmp_path_factory.mktemp("lock") / "run.lock")
 

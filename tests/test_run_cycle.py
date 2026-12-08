@@ -141,11 +141,17 @@ def test_open_positions_skip_ai_then_close_and_reanalyze_when_target_hits(run_cl
     assert "Skipping AI cycle" in out2.output
     assert read_json(tmp_path / "last_run.json")["status"] == "SKIPPED_OPEN_POSITIONS"
 
-    # Price hits take profit on a subsequent closed 1m candle -> closes both trades and runs fresh analysis
+    # Price hits take profit on a subsequent closed 1m candle -> closes both trades and runs fresh analysis.
+    # Since strategy 0.4 the target is a Python-checked candidate, so aim just past the ledger's own TP.
+    tps = [
+        read_json(tmp_path / "output_alpha" / s / "BTC_USDT_USDT_paper_ledger.json")["take_profit"]
+        for s in ("defensive", "greedy")
+    ]
+    hit = max(tps) + 50.0
     clock.advance(300)
     exchange.candles["1m"].extend([
-        [entry_min_ms + 2 * 60_000, 66900.0, 69000.0, 66850.0, 68800.0, 20.0],
-        [entry_min_ms + 3 * 60_000, 68800.0, 68900.0, 68700.0, 68850.0, 10.0],
+        [entry_min_ms + 2 * 60_000, 66900.0, hit, 66850.0, hit - 100.0, 20.0],
+        [entry_min_ms + 3 * 60_000, hit - 100.0, hit - 50.0, hit - 200.0, hit - 80.0, 10.0],
     ])
 
     gemini.script = _script_replies("SIT ON HANDS", "SIT ON HANDS")
@@ -199,3 +205,59 @@ def test_run_command_respects_run_lock(run_cli, gemini, exchange, tmp_path):
     assert out.exit_code == 3
     assert "Another run is in progress" in out.output
     assert gemini.calls == [] and exchange.calls == []
+
+
+def test_no_feasible_target_on_either_side_skips_the_cycle_before_any_gemini_call(run_cli, gemini, mock_liquidation_feed, monkeypatch, tmp_path):
+    # Strategy 0.4 target gate: no verdict could become a trade, so no Gemini call is spent.
+    monkeypatch.setattr(config, "MIN_RR_NET", 99.0)
+
+    out = run_cli("run")
+
+    assert out.exit_code == 0, out.output
+    assert gemini.calls == []
+    assert "Skipping AI cycle" in out.output
+    hb = read_json(tmp_path / "last_run.json")
+    assert hb["status"] == "NO_FEASIBLE_TARGET"
+    decisions = [json.loads(x) for x in (tmp_path / "output_alpha" / "decisions.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert {d["strategy"] for d in decisions} == {"defensive", "greedy"}
+    assert all(d["action"] == "NO_FEASIBLE_TARGET" and "best_net_rr" in d for d in decisions)
+
+
+def test_a_verdict_for_a_side_with_no_valid_target_is_rejected_and_the_prompt_says_so(run_cli, gemini, mock_liquidation_feed, monkeypatch, tmp_path):
+    from btc_cli import trade_operator
+
+    real = trade_operator.candidate_targets
+
+    def long_only(*args, **kwargs):
+        cands = real(*args, **kwargs)
+        for c in cands["short"]:
+            c["clears_min_rr"] = False
+        assert any(c["within_reach"] and c["clears_min_rr"] for c in cands["long"]), "fixture needs a valid long"
+        return cands
+
+    monkeypatch.setattr(trade_operator, "candidate_targets", long_only)
+    gemini.script = _script_replies(def_verdict="GO SHORT", greed_verdict="SIT ON HANDS")
+
+    out = run_cli("run")
+
+    assert out.exit_code == 0, out.output
+    orch_prompt = gemini.calls[3]["contents"]
+    assert "GO LONG: ALLOWED" in orch_prompt
+    assert "GO SHORT: NOT ALLOWED" in orch_prompt
+    hb = read_json(tmp_path / "last_run.json")
+    assert hb["strategies"]["defensive"]["rejection_reason"] == "NO_VALID_TARGET_FOR_SIDE"
+    assert not (tmp_path / "output_alpha" / "defensive" / "BTC_USDT_USDT_paper_ledger.json").exists()
+
+
+def test_an_opened_trade_targets_the_closest_valid_candidate_not_the_volume_magnet(run_cli, gemini, mock_liquidation_feed, tmp_path):
+    gemini.script = _script_replies(def_verdict="GO LONG", greed_verdict="SIT ON HANDS")
+
+    assert run_cli("run").exit_code == 0
+
+    ledger = read_json(tmp_path / "output_alpha" / "defensive" / "BTC_USDT_USDT_paper_ledger.json")
+    assert ledger["take_profit"] != 68500.0  # the scripted Volume magnet
+    footprints = list((tmp_path / "output_alpha" / "operate" / "defensive").rglob("*.json"))
+    payload = read_json(footprints[0])["operator_payload"]
+    assert payload["target_price"] == ledger["take_profit"]
+    assert payload["target_label"]
+    assert payload["volume_magnet_text"].startswith("TARGET: 68500")

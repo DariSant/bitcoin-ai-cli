@@ -62,7 +62,7 @@ When the user runs `/wrap_up`, execute this exact sequence (see [`.agents/skills
 The CLI orchestrates one **Orchestrator** (Defensive & Greedy modes) fed by **3 Subagents**, whose runtime prompts live in `.agents/skills/`:
 
 | Role | Skill Set |
-|---|---|
+| --- | --- |
 | Orchestrator (Defensive) | [`.agents/skills/orchestrator-defensive/SKILL.md`](skills/orchestrator-defensive/SKILL.md) |
 | Orchestrator (Greedy) | [`.agents/skills/orchestrator-greedy/SKILL.md`](skills/orchestrator-greedy/SKILL.md) |
 | Technical Analyst | [`.agents/skills/technical-analyst/SKILL.md`](skills/technical-analyst/SKILL.md) |
@@ -78,3 +78,4 @@ The CLI orchestrates one **Orchestrator** (Defensive & Greedy modes) fed by **3 
 - **Coordinator Authority:** Owns task slicing, locking wire contracts (`btc_cli/agents.py` schemas, `btc_cli/storage.py` records, `.agents/skills/*/SKILL.md`) before fanning out writers, landing edits, updating `.agents/TODO.md`, and running Section 8 gates. Workers never edit `.agents/TODO.md`, `.agents/PROJECT_HISTORY.md`, or run `git commit`/`git push`.
 - **Workspace Isolation:** Concurrent writers use `workspace: "share"` with disjoint owned files; read-only auditors/verifiers use `workspace: "inherit"`.
 - **Standard Flow:** (1) Assess & slice → (2) Parallel build/audit → (3) Land changes & run Section 8 gates before teardown → (4) Report outcomes and verification steps.
+

@@ -12,8 +12,9 @@ import pytest
 
 from btc_cli import config
 
-# The frozen values (AGENTS.md §2.4) for strategy_version "0.2". 0.1 = the values hardcoded before
-# config.toml; 0.2 changed only the fallback model (gemini-2.5-flash -> gemini-3.1-flash-lite, owner 2026-11-23).
+# The frozen values (AGENTS.md §2.4) for strategy_version "0.4". 0.1 = the values hardcoded before
+# config.toml; 0.2 changed only the fallback model (gemini-2.5-flash -> gemini-3.1-flash-lite, owner 2026-11-23);
+# 0.4 added the Volume Profile lookbacks (vp_lookback_15m / vp_lookback_4h, owner 2026-12-04).
 FROZEN = dict(
     exchange_id="binanceusdm",
     market_type="future",
@@ -27,6 +28,8 @@ FROZEN = dict(
     volume_profile_bins=10,
     vp_atr_bin_mult=0.25,
     value_area_share=0.70,
+    vp_lookback_15m=672,
+    vp_lookback_4h=180,
     risk_usd=100.0,
     threat_buffer_atr=0.5,
     min_stop_atr=1.0,
@@ -55,6 +58,8 @@ NOT_FROZEN = {
     "gemini_tiers", "peak_timezone", "core_peak_start_hour", "core_peak_end_hour",
     "peak_start_hour", "peak_end_hour", "cadence_minutes", "quota_reset_timezone",
     "gemini_model_limits",
+    "scout_enabled", "scout_auto_apply", "scout_top_preference",
+    "scout_default_limit_flash_lite", "scout_default_limit_other", "scout_learned_limit_days",
 }
 
 
@@ -69,7 +74,7 @@ def test_config_toml_holds_the_frozen_strategy_values():
     If this fails because a value in config.toml was changed on purpose, that change needs the
     owner's approval, a STRATEGY_VERSION bump and a CHANGELOG entry. Then update this test.
     """
-    assert config.STRATEGY_VERSION == "0.3"
+    assert config.STRATEGY_VERSION == "0.4"
     settings = dataclasses.asdict(config.load_settings())
     assert {k: v for k, v in settings.items() if k not in NOT_FROZEN} == FROZEN
 

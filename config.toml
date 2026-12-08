@@ -54,6 +54,10 @@ swing_lookback = 20            # candles for calculated_support / calculated_res
 volume_profile_bins = 10       # minimum fallback bins for POC / VAH / VAL
 vp_atr_bin_mult = 0.25         # ATR multiplier setting Volume Profile bin width
 value_area_share = 0.70        # share of volume inside the value area
+# Volume Profile window (POC / VAH / VAL), sized to the 24h maximum hold (strategy 0.4).
+# EMAs and RSI still use all analysis_candles; only the profile looks at this many recent candles.
+vp_lookback_15m = 672          # 7 days of 15m candles
+vp_lookback_4h = 180           # 30 days of 4h candles
 
 [operator]  # [frozen]
 risk_usd = 100.0               # legacy fallback / test baseline; live sizing uses % of current equity
@@ -81,7 +85,7 @@ recheck_every_days = 30
 [gemini_tiers]  # not frozen: single-account model tiers (best -> wide fallback)
 tier_0 = ["gemini-4-hydrogen"]                                      # absolute best (core peak Orchestrator)
 tier_1 = ["gemini-3.8-flash"]                                       # best Flash (outer peak Orchestrator)
-tier_2 = ["gemini-3.6-flash", "gemini-3-flash", "gemini-2.5-flash"] # good Flash (peak subagents / overflow)
+tier_2 = ["gemini-3.6-flash"]                                       # good Flash (peak subagents / overflow); gemini-3-flash & gemini-2.5-flash retired (404) 2026-12
 tier_3_wide = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]    # high-RPD wide fallback & off-peak
 
 [gemini_routing]  # not frozen: daily organizational chart built once at quota reset
@@ -97,7 +101,17 @@ quota_reset_timezone = "America/Los_Angeles"  # Google AI Studio daily reset (mi
 "gemini-4-hydrogen" = 20
 "gemini-3.8-flash" = 20
 "gemini-3.6-flash" = 20
-"gemini-3-flash" = 20
-"gemini-2.5-flash" = 20
 "gemini-3.5-flash-lite" = 500
 "gemini-3.1-flash-lite" = 500
+
+[model_scout]  # not frozen: which Gemini models exist and answer today; it changes no trading rule
+# Once per quota day, the first `run` at least 5 minutes after Google's reset (midnight Pacific) sends
+# each candidate model one tiny call and ranks the ones that answer into tiers (btc_cli/model_scout.py).
+# Flash and Flash-Lite rank by version (newest first); codename models (gemini-4-*) can't be ranked
+# from their name, so tier_0 is the working models of top_preference, in that order.
+enabled = true
+auto_apply = true                  # false = only report (logs/model_scout.jsonl); routing keeps [gemini_tiers]
+top_preference = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
+default_limit_flash_lite = 500     # requests/day assumed for a new model until a 429 reports the real limit
+default_limit_other = 20
+learned_limit_days = 7             # how long a limit learned from a 429 is trusted

@@ -48,6 +48,8 @@ class Settings:
     volume_profile_bins: int
     vp_atr_bin_mult: float
     value_area_share: float
+    vp_lookback_15m: int
+    vp_lookback_4h: int
     risk_usd: float
     threat_buffer_atr: float
     min_stop_atr: float
@@ -76,6 +78,12 @@ class Settings:
     cadence_minutes: int
     quota_reset_timezone: str
     gemini_model_limits: dict[str, int]
+    scout_enabled: bool
+    scout_auto_apply: bool
+    scout_top_preference: tuple[str, ...]
+    scout_default_limit_flash_lite: int
+    scout_default_limit_other: int
+    scout_learned_limit_days: int
 
 
 _KIND_NAMES = {
@@ -153,6 +161,17 @@ def _model_limits(raw: dict[str, Any], section: str) -> dict[str, int]:
     return limits
 
 
+def _name_list(raw: dict[str, Any], section: str, key: str) -> tuple[str, ...]:
+    """A list of model names that may be empty and need not appear in [gemini_model_limits]."""
+    try:
+        value = raw[section][key]
+    except (KeyError, TypeError) as e:
+        raise ConfigError(f"[{section}] {key} is missing") from e
+    if not isinstance(value, list) or any(type(v) is not str or not v.strip() for v in value):
+        raise ConfigError(f"[{section}] {key} must be a list of model names")
+    return tuple(value)
+
+
 TIER_KEYS = ("tier_0", "tier_1", "tier_2", "tier_3_wide")
 
 
@@ -214,6 +233,8 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         volume_profile_bins=_in_range(raw, "indicators", "volume_profile_bins", int, 0),
         vp_atr_bin_mult=_in_range(raw, "indicators", "vp_atr_bin_mult", float, 0, 5.0),
         value_area_share=_in_range(raw, "indicators", "value_area_share", float, 0, 1),
+        vp_lookback_15m=_in_range(raw, "indicators", "vp_lookback_15m", int, 20, low_inclusive=True),
+        vp_lookback_4h=_in_range(raw, "indicators", "vp_lookback_4h", int, 20, low_inclusive=True),
         risk_usd=_in_range(raw, "operator", "risk_usd", float, 0),
         threat_buffer_atr=_in_range(raw, "operator", "threat_buffer_atr", float, 0, low_inclusive=True),
         min_stop_atr=_in_range(raw, "operator", "min_stop_atr", float, 0),
@@ -242,6 +263,12 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         cadence_minutes=cadence,
         quota_reset_timezone=_timezone(raw, "gemini_routing", "quota_reset_timezone"),
         gemini_model_limits=model_limits,
+        scout_enabled=_value(raw, "model_scout", "enabled", bool),
+        scout_auto_apply=_value(raw, "model_scout", "auto_apply", bool),
+        scout_top_preference=_name_list(raw, "model_scout", "top_preference"),
+        scout_default_limit_flash_lite=_in_range(raw, "model_scout", "default_limit_flash_lite", int, 0),
+        scout_default_limit_other=_in_range(raw, "model_scout", "default_limit_other", int, 0),
+        scout_learned_limit_days=_in_range(raw, "model_scout", "learned_limit_days", int, 0),
     )
 
 
@@ -323,6 +350,7 @@ SWING_LOOKBACK = _settings.swing_lookback
 VOLUME_PROFILE_BINS = _settings.volume_profile_bins
 VP_ATR_BIN_MULT = _settings.vp_atr_bin_mult
 VALUE_AREA_SHARE = _settings.value_area_share
+VP_LOOKBACK = {"15m": _settings.vp_lookback_15m, "4h": _settings.vp_lookback_4h}
 
 # [operator]
 RISK_USD = _settings.risk_usd
@@ -358,6 +386,14 @@ CADENCE_MINUTES = _settings.cadence_minutes
 QUOTA_RESET_TIMEZONE = _settings.quota_reset_timezone
 GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 
+# [model_scout]
+SCOUT_ENABLED = _settings.scout_enabled
+SCOUT_AUTO_APPLY = _settings.scout_auto_apply
+SCOUT_TOP_PREFERENCE = _settings.scout_top_preference
+SCOUT_DEFAULT_LIMIT_FLASH_LITE = _settings.scout_default_limit_flash_lite
+SCOUT_DEFAULT_LIMIT_OTHER = _settings.scout_default_limit_other
+SCOUT_LEARNED_LIMIT_DAYS = _settings.scout_learned_limit_days
+
 # Record versions (AGENTS.md §6), written into every record. Kept in code, not config.toml,
 # because they describe the code and settings together.
 # SCHEMA_VERSION: bump when a record's structure changes. Records without it are schema 0.
@@ -365,4 +401,4 @@ GEMINI_MODEL_LIMITS = _settings.gemini_model_limits
 # (owner decision 2026-10-07). "0.x" versions are warm-up data; "1.0" is the first official
 # version, once Phase 1 is complete. Records without it are legacy "0.0".
 SCHEMA_VERSION = 2
-STRATEGY_VERSION = "0.3"
+STRATEGY_VERSION = "0.4"  # 0.4 (owner 2026-12-04): live-price fields, VP lookbacks, target gate, Python-checked targets, liq-level fix, grounded prompts

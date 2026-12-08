@@ -10,7 +10,10 @@ from btc_cli.trade_operator import (
     compute_order,
     current_equity,
     parse_magnet_target,
+    select_target,
+    tradeable_sides,
 )
+from btc_cli import liquidation
 
 
 @pytest.mark.parametrize(
@@ -127,7 +130,7 @@ def test_unknown_verdict_gives_no_order():
 def test_candidate_targets_sorts_directions_and_flags_reach():
     d4h = {"calculated_resistance": 74000.0, "calculated_support": 67000.0, "poc_price": 71000.0, "vah": 72500.0, "val": 69000.0, "atr_14": 1000.0}
     d15 = {"calculated_resistance": 70600.0, "calculated_support": 69500.0, "poc_price": 70100.0, "vah": 70400.0, "val": 69800.0, "atr_14": 300.0}
-    liq_15m = {"closest_short_liquidations_above": [{"price_center": 70800.0}], "closest_long_liquidations_below": [{"price_center": 69200.0}]}
+    liq_15m = {"closest_short_liquidations_above": [{"price": 70800.0}], "closest_long_liquidations_below": [{"price": 69200.0}]}
 
     targets = candidate_targets(d4h, d15, 70000.0, liq_15m=liq_15m)
     assert [t["price"] for t in targets["long"]] == sorted(t["price"] for t in targets["long"])
@@ -152,3 +155,44 @@ def test_operator_report_preserves_low_priced_decimals_and_cost_fields():
     assert rep["gross_risk_reward_ratio"] == 2.6
     assert rep["cost_in_r"] == 0.09
     assert rep["leverage_used"] == 0.5
+
+
+D4H = {"calculated_resistance": 74000.0, "calculated_support": 67000.0, "poc_price": 71000.0, "vah": 72500.0, "val": 69000.0, "atr_14": 1000.0}
+D15 = {"calculated_resistance": 70600.0, "calculated_support": 69500.0, "poc_price": 70100.0, "vah": 70400.0, "val": 69800.0, "atr_14": 300.0}
+
+
+def test_liquidation_clusters_in_the_shape_liquidation_py_writes_become_candidates():
+    # Regression (strategy <= 0.3): candidate_targets read "price_center", but liquidation.py writes "price",
+    # so every liquidation level was silently dropped.
+    import pandas as pd
+
+    # Same shape as tests/test_liquidation.py: one positive OI expansion around 70,000, no later sweep.
+    df = pd.DataFrame(
+        [(1000, 70000.0, 70050.0, 69950.0, 70000.0, 100.0), (2000, 70000.0, 70050.0, 69950.0, 70000.0, 120.0),
+         (3000, 70000.0, 70040.0, 69960.0, 70000.0, 90.0)],
+        columns=["timestamp", "open", "high", "low", "close", "volume"],
+    )
+    oi = pd.DataFrame([{"timestamp": t, "sumOpenInterestValue": v} for t, v in ((1000, 1.0e9), (2000, 1.05e9), (3000, 1.05e9))])
+    liq_map = liquidation.compute_liquidation_map(df, oi, None, None, 70000.0)
+    clusters = liq_map["closest_short_liquidations_above"] + liq_map["closest_long_liquidations_below"]
+    assert clusters, "fixture should produce at least one cluster"
+    assert all("price" in c and "price_center" not in c for c in clusters)
+
+    targets = candidate_targets(D4H, D15, 70000.0, liq_15m=liq_map)
+    labels = {t["label"] for side in ("long", "short") for t in targets[side]}
+    assert any(label.startswith("liq_15m_") for label in labels)
+
+
+def test_select_target_takes_the_closest_valid_candidate_and_none_for_a_blocked_side():
+    cands = {
+        "long": [
+            {"label": "near_fails", "price": 70100.0, "within_reach": True, "clears_min_rr": False},
+            {"label": "first_valid", "price": 71500.0, "within_reach": True, "clears_min_rr": True},
+            {"label": "second_valid", "price": 72500.0, "within_reach": True, "clears_min_rr": True},
+        ],
+        "short": [{"label": "out_of_reach", "price": 60000.0, "within_reach": False, "clears_min_rr": True}],
+    }
+    assert select_target(cands, "GO LONG")["label"] == "first_valid"
+    assert select_target(cands, "GO SHORT") is None
+    assert select_target(cands, "SIT ON HANDS") is None
+    assert tradeable_sides(cands) == {"long": True, "short": False}

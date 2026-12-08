@@ -157,6 +157,32 @@ def _log_quota_error(error: errors.APIError, model: str, agent_name: str) -> Non
         logging.error(message)
 
 
+def record_token_usage(response: typing.Any, model: str, role: str) -> None:
+    """Log the token counts Gemini reports for one call (logs/token_usage.jsonl), to measure real cost.
+
+    Thinking tokens are billed as output. Never raises: a logging problem must not fail a trading call.
+    """
+    try:
+        usage = getattr(response, "usage_metadata", None)
+
+        def count(field: str) -> int | None:
+            value = getattr(usage, field, None) if usage is not None else None
+            return int(value) if value is not None else None
+
+        storage.append_token_usage({
+            "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "role": role,
+            "model": model,
+            "served_model": getattr(response, "model_version", None),
+            "prompt_tokens": count("prompt_token_count"),
+            "output_tokens": count("candidates_token_count"),
+            "thinking_tokens": count("thoughts_token_count"),
+            "total_tokens": count("total_token_count"),
+        })
+    except Exception as e:  # noqa: BLE001 - see docstring
+        logging.warning(f"{role}: could not record token usage for {model}: {e}")
+
+
 def _generate(client: genai.Client, model: str, prompt: str, config_dict: dict | None, agent_name: str) -> str:
     """One model's answer, retrying temporary failures; raises the last error when it gives up.
 
@@ -167,6 +193,7 @@ def _generate(client: genai.Client, model: str, prompt: str, config_dict: dict |
     for attempt in range(1, attempts + 1):
         try:
             response = client.models.generate_content(model=model, contents=prompt, config=config_dict)
+            record_token_usage(response, model, agent_name)
             return response.text
         except errors.APIError as e:
             if e.code == 429:
@@ -180,11 +207,15 @@ def _generate(client: genai.Client, model: str, prompt: str, config_dict: dict |
             else:
                 raise
             reason = f"HTTP {e.code}"
+            last_error: Exception = e
         except httpx.TransportError as e:
             wait = 2.0 ** attempt
             reason = type(e).__name__
+            last_error = e
         if attempt == attempts:
-            raise
+            # A bare `raise` here (outside the except block) raised "RuntimeError: No active exception
+            # to reraise" and hid the real error, e.g. a 504 (fixed 2026-12-04).
+            raise last_error
         logging.warning(f"{agent_name}: {model} failed ({reason}); retry {attempt + 1} of {attempts} in {wait:.0f}s")
         console.print(f"[yellow]{model} is busy ({reason}). Retrying in {wait:.0f}s (attempt {attempt + 1} of {attempts})...[/yellow]")
         _sleep(wait)
@@ -266,6 +297,15 @@ def _per_day_observed_limit(error: errors.APIError) -> int | None:
     return None
 
 
+def _is_per_minute_only(error: errors.APIError) -> bool:
+    """True if every quota a 429 names is a per-minute one: the model is fine again within a minute.
+
+    Free-tier Flash models allow only 5 requests a minute (Google's published limits, 2026-12-04).
+    """
+    ids = [str(v.get("quotaId", "")) for v in quota_violations(error.details)]
+    return bool(ids) and all("PerMinute" in i for i in ids)
+
+
 def query_llm_with_quota(
     client: genai.Client,
     prompt: str,
@@ -297,16 +337,26 @@ def query_llm_with_quota(
             if e.code in NO_FALLBACK_CODES:
                 raise
             coordinator.record_call(model, utc_now)
+            per_minute = e.code == 429 and _is_per_minute_only(e)
             observed_limit = _per_day_observed_limit(e) if e.code == 429 else None
-            reason = "429_daily_quota" if e.code == 429 else f"APIError_{e.code}"
+            if e.code == 429:
+                reason = "429_per_minute_quota" if per_minute else "429_daily_quota"
+            else:
+                reason = f"APIError_{e.code}"
             err_exc: Exception = e
+            # Only a used-up daily quota or a model that no longer exists rules the model out for the day.
+            # A per-minute 429 that outlasted the retries skips the model for this call only.
+            day_long = e.code == 404 or (e.code == 429 and not per_minute)
         except Exception as e:
             coordinator.record_call(model, utc_now)
             observed_limit = None
             reason = type(e).__name__
             err_exc = e
+            day_long = False
 
-        coordinator.mark_exhausted(model, utc_now, observed_limit=observed_limit, reason=reason)
+        if day_long:
+            coordinator.mark_exhausted(model, utc_now, observed_limit=observed_limit, reason=reason)
+        # Otherwise (5xx after retries, timeouts) the model is skipped for this call only, via `tried`.
         logging.error(f"{role}: model {model} unavailable ({reason}); cascading down tier", exc_info=err_exc)
         storage.append_system_health({
             "timestamp": utc_now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -415,9 +465,15 @@ def build_skill_orchestrator_prompt(
             side: [c for c in (candidate_targets.get(side) or []) if c.get("within_reach") and c.get("clears_min_rr")][:4]
             for side in ("long", "short")
         }
+        def allowed(side: str) -> str:
+            return "ALLOWED" if valid_targets[side] else "NOT ALLOWED (no target on this side clears net R:R)"
+
         targets_block = (
             "\n--- OPERATOR-VALIDATED TARGET CANDIDATES (net R:R >= MIN_RR_NET) ---\n"
             f"{json.dumps(valid_targets, indent=2)}\n"
+            "\n--- TRADEABLE SIDES (the Operator rejects any other verdict) ---\n"
+            f"GO LONG: {allowed('long')}\n"
+            f"GO SHORT: {allowed('short')}\n"
         )
     liq_block = (
         f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"

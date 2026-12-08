@@ -205,12 +205,16 @@ def candidate_targets(
     for tf_name, liq_map in (("15m", liq_15m), ("4h", liq_4h)):
         if not isinstance(liq_map, dict):
             continue
+        # liquidation.py stores each cluster's level under "price" (strategy <= 0.3 looked for
+        # "price_center" and so silently dropped every liquidation level).
         for idx, c in enumerate(liq_map.get("closest_short_liquidations_above") or (), start=1):
-            if "price_center" in c:
-                raw_levels.append((f"liq_{tf_name}_above_{idx}", float(c["price_center"])))
+            level = c.get("price", c.get("price_center"))
+            if level is not None:
+                raw_levels.append((f"liq_{tf_name}_above_{idx}", float(level)))
         for idx, c in enumerate(liq_map.get("closest_long_liquidations_below") or (), start=1):
-            if "price_center" in c:
-                raw_levels.append((f"liq_{tf_name}_below_{idx}", float(c["price_center"])))
+            level = c.get("price", c.get("price_center"))
+            if level is not None:
+                raw_levels.append((f"liq_{tf_name}_below_{idx}", float(level)))
 
     longs: list[dict] = []
     shorts: list[dict] = []
@@ -261,6 +265,27 @@ def candidate_targets(
     return {"long": longs, "short": shorts}
 
 
+def valid_candidates(candidates: dict[str, list[dict]], side: str) -> list[dict]:
+    """Candidates on `side` ("long"/"short") that are within reach and clear net R:R, closest first."""
+    return [c for c in candidates.get(side) or () if c.get("within_reach") and c.get("clears_min_rr")]
+
+
+def tradeable_sides(candidates: dict[str, list[dict]]) -> dict[str, bool]:
+    """Which directions have at least one target the Operator would accept."""
+    return {side: bool(valid_candidates(candidates, side)) for side in ("long", "short")}
+
+
+def select_target(candidates: dict[str, list[dict]], verdict: str) -> dict | None:
+    """The Operator's target for `verdict`: the closest valid candidate on that side, or None.
+
+    Since strategy 0.4 the order uses this Python-checked level, not the Volume analyst's free-text magnet.
+    """
+    if verdict not in ("GO LONG", "GO SHORT"):
+        return None
+    valid = valid_candidates(candidates, "long" if verdict == "GO LONG" else "short")
+    return valid[0] if valid else None
+
+
 def best_valid_target(
     data_4h: dict,
     data_15m: dict,
@@ -272,12 +297,9 @@ def best_valid_target(
     """Closest reachable target in `verdict`'s direction that clears net R:R >= MIN_RR_NET, or None."""
     if verdict not in ("GO LONG", "GO SHORT"):
         return None
-    side = "long" if verdict == "GO LONG" else "short"
     cands = candidate_targets(data_4h, data_15m, current_price, liq_15m=liq_15m, liq_4h=liq_4h)
-    for item in cands[side]:
-        if item["within_reach"] and item["clears_min_rr"]:
-            return float(item["price"])
-    return None
+    chosen = select_target(cands, verdict)
+    return float(chosen["price"]) if chosen else None
 
 
 def build_operator_report(entry_price: float, order: OrderCalc) -> dict:

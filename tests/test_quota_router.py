@@ -47,7 +47,8 @@ def test_daily_chart_allocates_tier0_tier1_orchestrator_and_tier2_subagents_at_r
     outer_time = _utc(2026, 12, 3, 11, 30)  # 12:30 Paris
     assert coord.select_model("orchestrator_defensive", outer_time) == "gemini-3.8-flash"
     assert coord.select_model("orchestrator_greedy", outer_time) == "gemini-3.8-flash"
-    assert coord.select_model("subagent_technical", outer_time) in config.GEMINI_TIERS["tier_2"]
+    # tier_2 (20 RPD) is spent at core peak, so outer-peak subagents run on tier_3_wide
+    assert coord.select_model("subagent_technical", outer_time) in config.GEMINI_TIERS["tier_3_wide"]
 
     # Off-peak: 09:30 Paris (shortly after 00:00 PT reset) -> tier_3_wide
     offpeak_time = _utc(2026, 12, 3, 8, 30)
@@ -57,8 +58,9 @@ def test_daily_chart_allocates_tier0_tier1_orchestrator_and_tier2_subagents_at_r
     breakdown = coord.window_breakdown(core_time)
     assert breakdown["core_peak"]["orchestrator"] == ["gemini-4-hydrogen"]
     assert breakdown["outer_peak"]["orchestrator"] == ["gemini-3.8-flash"]
-    assert breakdown["core_peak"]["subagents"] == ["gemini-3.6-flash", "gemini-3-flash"]
-    assert breakdown["outer_peak"]["subagents"] == ["gemini-3-flash", "gemini-2.5-flash"]
+    # tier_2 has 20 RPD for 60 peak subagent calls: the rest fall to tier_3_wide
+    assert breakdown["core_peak"]["subagents"] == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert breakdown["outer_peak"]["subagents"] == ["gemini-3.5-flash-lite"]
     assert breakdown["off_peak"]["orchestrator"] == ["gemini-3.5-flash-lite"]
     assert breakdown["off_peak"]["subagents"] == ["gemini-3.5-flash-lite"]
 
@@ -89,13 +91,13 @@ def test_midday_exhaustion_cascades_cleanly_to_lower_tier_and_records_alert(tmp_
     assert coord.select_model("orchestrator_defensive", core_time) == "gemini-3.8-flash"
 
     # Exhausting tier_1 & tier_2 still lands safely on tier_3_wide
-    for m in ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash", "gemini-2.5-flash"):
+    for m in ("gemini-3.8-flash", "gemini-3.6-flash"):
         coord.mark_exhausted(m, core_time)
     assert coord.select_model("orchestrator_defensive", core_time) == "gemini-3.5-flash-lite"
     assert coord.select_model("subagent_technical", core_time) == "gemini-3.5-flash-lite"
 
     summary = coord.daily_plan_summary(core_time)
-    assert len(summary["alerts"]) == 5
+    assert len(summary["alerts"]) == 3
     assert summary["alerts"][0]["model"] == "gemini-4-hydrogen"
     assert summary["alerts"][0]["tier"] == "tier_0"
 
