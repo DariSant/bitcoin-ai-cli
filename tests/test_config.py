@@ -60,6 +60,9 @@ NOT_FROZEN = {
     "gemini_model_limits",
     "scout_enabled", "scout_auto_apply", "scout_top_preference",
     "scout_default_limit_flash_lite", "scout_default_limit_other", "scout_learned_limit_days",
+    "experiment_enabled", "experiment_id", "experiment_arms",
+    "experiment_control_model", "experiment_control_fallback_model",
+    "experiment_arm_m_models", "experiment_arm_m_daily_budget_per_model",
 }
 
 
@@ -146,6 +149,12 @@ def test_an_int_is_accepted_where_a_float_is_expected():
         ("gemini_tiers", "tier_0", ["gemini-unknown-model"], "missing from \\[gemini_model_limits\\]"),
         ("gemini_model_limits", "gemini-4-hydrogen", 0, "greater than 0"),
         ("gemini_model_limits", "gemini-4-hydrogen", True, "greater than 0"),
+        ("experiment", "enabled", "yes", "true or false"),
+        ("experiment", "experiment_id", "   ", "must not be empty"),
+        ("experiment", "arms", [], "non-empty list"),
+        ("experiment", "arms", ["P", "BOGUS"], "invalid arm"),
+        ("experiment", "arms", ["P", "P"], "duplicate arm"),
+        ("experiment", "arm_m_daily_budget_per_model", -1, "at least 0"),
     ],
 )
 def test_impossible_values_are_rejected_with_a_clear_message(section, key, value, message):
@@ -243,3 +252,14 @@ def test_the_environment_override_reaches_a_fresh_process(tmp_path):
     script = "from btc_cli import config; print(config.DATA_DIR); print(config.BASE_DIR)"
     out = subprocess.run([sys.executable, "-c", script], cwd=config.PROJECT_ROOT, env=env, capture_output=True, text=True, check=True)
     assert out.stdout.splitlines() == [str(tmp_path.resolve()), str(tmp_path.resolve() / "output_alpha")]
+
+
+def test_experiment_settings_load_cleanly():
+    settings = config.load_settings()
+    assert settings.experiment_enabled is True
+    assert settings.experiment_id == "oracle-2026-12"
+    assert settings.experiment_arms == ("P", "NL", "RAW", "M", "B")
+    assert settings.experiment_control_model == "gemini-3.5-flash-lite"
+    assert settings.experiment_control_fallback_model == "gemini-3.1-flash-lite"
+    assert settings.experiment_arm_m_models == ("gemini-4-hydrogen", "gemini-3.8-flash")
+    assert settings.experiment_arm_m_daily_budget_per_model == 20

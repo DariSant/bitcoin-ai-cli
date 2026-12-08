@@ -228,6 +228,11 @@ class QuotaCoordinator:
             return int(observed)
         return int(model_roster.active_limits().get(model, 0))
 
+    def is_exhausted(self, model: str, now_utc: datetime | None = None, read_only: bool = True) -> bool:
+        """True if `model` was marked exhausted/404 for the current quota day."""
+        self._ensure_loaded(quota_day_key(now_utc), read_only=read_only)
+        return model in self._state["exhausted"]
+
     def remaining(self, model: str, now_utc: datetime | None = None, read_only: bool = False) -> int:
         day_key = quota_day_key(now_utc)
         self._ensure_loaded(day_key, read_only=read_only)

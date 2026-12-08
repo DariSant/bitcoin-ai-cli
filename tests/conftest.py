@@ -310,6 +310,8 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tmp_path_facto
     monkeypatch.setattr(config, "LAST_RUN_FILE", tmp_path / "last_run.json")
     # The daily model scout makes probe calls; tests that want it turn it on explicitly.
     monkeypatch.setattr(config, "SCOUT_ENABLED", False)
+    # The paired experiment harness calls extra arms; tests that want it turn it on explicitly.
+    monkeypatch.setattr(config, "EXPERIMENT_ENABLED", False)
     # Never read Google's quota limits over the network, even if .env sets the quota-reader key.
     monkeypatch.delenv("GEMINI_QUOTA_KEY_FILE", raising=False)
     monkeypatch.delenv("HEALTHCHECKS_PING_URL", raising=False)

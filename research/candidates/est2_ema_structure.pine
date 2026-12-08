@@ -1,0 +1,71 @@
+//@version=6
+// EST2 — Fast/Slow EMA Separation in ATR Units, with Extreme & Compression Levels
+// Line   = (Fast EMA - Slow EMA) / ATR
+// Color  = slope health state (healthy / pullback / deterioration) · yellow if extreme
+// Band   = compression zone (converged EMAs)
+indicator("EMA Structure 2 · 1m", shorttitle = "EST2", overlay = false, precision = 2)
+
+fastLen = input.int(13, "Fast EMA", minval = 1)
+slowLen = input.int(34, "Slow EMA", minval = 1)
+k       = input.int(5, "Candles for slope measurement", minval = 1)
+atrLen  = input.int(14, "ATR", minval = 1)
+sigLen  = input.int(8, "Signal line", minval = 1)
+flat    = input.float(0.10, "Flat slope threshold (ATR over k bars)", minval = 0.0, step = 0.05)
+win     = input.int(1000, "Percentile window (bars)", minval = 100)
+pExt    = input.float(95, "Extreme percentile", minval = 50, maxval = 99.9)
+pComp   = input.float(20, "Compression percentile", minval = 1, maxval = 50)
+
+// ───────── Calculation
+float atr = ta.atr(atrLen)
+float eF  = ta.ema(close, fastLen)
+float eS  = ta.ema(close, slowLen)
+
+float pF  = atr > 0 ? (eF - eF[k]) / atr : na
+float pS  = atr > 0 ? (eS - eS[k]) / atr : na
+float sep = atr > 0 ? (eF - eS) / atr : na
+float sig = ta.ema(sep, sigLen)
+
+float aSep    = math.abs(sep)
+float thrExt  = ta.percentile_linear_interpolation(aSep, win, pExt)
+float thrComp = ta.percentile_linear_interpolation(aSep, win, pComp)
+bool  ext     = not na(thrExt)  and not na(aSep) and aSep > thrExt
+bool  comp    = not na(thrComp) and not na(aSep) and aSep < thrComp
+
+// Slope health state: 2 = healthy · 1 = pullback · 0 = deterioration
+int dF    = na(pF) ? 0 : pF > flat ? 1 : pF < -flat ? -1 : 0
+int dS    = na(pS) ? 0 : pS > flat ? 1 : pS < -flat ? -1 : 0
+int dir   = nz(sep) >= 0 ? 1 : -1
+int state = dS != dir ? 0 : dF == dir ? 2 : 1
+
+color stCol = state == 2 ? (dir == 1 ? color.new(color.teal, 0) : color.new(color.red, 0)) : state == 1 ? color.new(color.orange, 0) : color.new(color.gray, 30)
+color col   = ext ? color.new(color.yellow, 0) : stCol
+
+// ───────── Plots
+hline(0, "Zero", color = color.new(color.gray, 40))
+
+// Compression band (dynamic)
+pc1 = plot(thrComp,  "Compression +", color = color.new(color.gray, 70))
+pc2 = plot(-thrComp, "Compression -", color = color.new(color.gray, 70))
+fill(pc1, pc2, color = color.new(color.gray, 85), title = "Compression zone")
+
+// Extreme levels
+plot(thrExt,  "Extreme +", color = color.new(color.orange, 55), style = plot.style_circles)
+plot(-thrExt, "Extreme -", color = color.new(color.orange, 55), style = plot.style_circles)
+
+plot(sep, "Separation", color = col, linewidth = 2)
+plot(sig, "Signal", color = color.new(color.white, 30), linewidth = 1)
+
+// Data window values (for inspection / logging)
+plot(pF,    "Fast slope (value)",   display = display.data_window)
+plot(pS,    "Slow slope (value)",   display = display.data_window)
+plot(state, "State (0/1/2)",        display = display.data_window)
+plot(ext  ? 1 : 0, "Extreme (0/1)",     display = display.data_window)
+plot(comp ? 1 : 0, "Compression (0/1)", display = display.data_window)
+
+// ───────── Alerts
+alertcondition(ext and not ext[1],   "Extreme separation",   "EST2: separation above extreme percentile")
+alertcondition(comp and not comp[1], "Entering compression", "EST2: EMAs converged")
+alertcondition(not comp and comp[1], "Exiting compression",  "EST2: EMAs expanding after compression")
+alertcondition(state == 1 and state[1] == 2, "Entering pullback", "EST2: fast EMA loses slope while slow trend axis stays intact")
+alertcondition(state == 2 and state[1] == 1, "Trend resumption",  "EST2: slopes aligned again")
+alertcondition(ta.cross(sep, 0), "EMA cross", "EST2: fast EMA crosses slow EMA")

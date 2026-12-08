@@ -115,3 +115,13 @@ top_preference = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
 default_limit_flash_lite = 500     # requests/day assumed for a new model until a 429 reports the real limit
 default_limit_other = 20
 learned_limit_days = 7             # how long a limit learned from a 429 is trusted
+
+[experiment]  # not frozen: paired-arm paper-study harness (TESTING_PLAN.md §3)
+enabled = true
+experiment_id = "oracle-2026-12"
+arms = ["P", "NL", "RAW", "M", "B"]
+control_model = "gemini-3.5-flash-lite"
+control_fallback_model = "gemini-3.1-flash-lite"
+arm_m_models = ["gemini-4-hydrogen", "gemini-3.8-flash"]
+arm_m_daily_budget_per_model = 20
+

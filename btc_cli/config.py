@@ -84,6 +84,13 @@ class Settings:
     scout_default_limit_flash_lite: int
     scout_default_limit_other: int
     scout_learned_limit_days: int
+    experiment_enabled: bool
+    experiment_id: str
+    experiment_arms: tuple[str, ...]
+    experiment_control_model: str
+    experiment_control_fallback_model: str
+    experiment_arm_m_models: tuple[str, ...]
+    experiment_arm_m_daily_budget_per_model: int
 
 
 _KIND_NAMES = {
@@ -173,6 +180,28 @@ def _name_list(raw: dict[str, Any], section: str, key: str) -> tuple[str, ...]:
 
 
 TIER_KEYS = ("tier_0", "tier_1", "tier_2", "tier_3_wide")
+VALID_EXPERIMENT_ARMS = frozenset({"P", "NL", "RAW", "M", "B"})
+
+
+def _experiment_arms(raw: dict[str, Any], section: str, key: str) -> tuple[str, ...]:
+    try:
+        value = raw[section][key]
+    except (KeyError, TypeError) as e:
+        raise ConfigError(f"[{section}] {key} is missing") from e
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"[{section}] {key} must be a non-empty list of arms")
+    arms: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if type(item) is not str or item not in VALID_EXPERIMENT_ARMS:
+            raise ConfigError(
+                f"[{section}] {key} contains invalid arm {item!r}; allowed: {sorted(VALID_EXPERIMENT_ARMS)}"
+            )
+        if item in seen:
+            raise ConfigError(f"[{section}] {key} contains duplicate arm {item!r}")
+        seen.add(item)
+        arms.append(item)
+    return tuple(arms)
 
 
 def _gemini_tiers(raw: dict[str, Any], section: str, limits: dict[str, int]) -> dict[str, tuple[str, ...]]:
@@ -269,6 +298,13 @@ def parse_settings(raw: dict[str, Any]) -> Settings:
         scout_default_limit_flash_lite=_in_range(raw, "model_scout", "default_limit_flash_lite", int, 0),
         scout_default_limit_other=_in_range(raw, "model_scout", "default_limit_other", int, 0),
         scout_learned_limit_days=_in_range(raw, "model_scout", "learned_limit_days", int, 0),
+        experiment_enabled=_value(raw, "experiment", "enabled", bool),
+        experiment_id=_value(raw, "experiment", "experiment_id", str),
+        experiment_arms=_experiment_arms(raw, "experiment", "arms"),
+        experiment_control_model=_value(raw, "experiment", "control_model", str),
+        experiment_control_fallback_model=_value(raw, "experiment", "control_fallback_model", str),
+        experiment_arm_m_models=_name_list(raw, "experiment", "arm_m_models"),
+        experiment_arm_m_daily_budget_per_model=_in_range(raw, "experiment", "arm_m_daily_budget_per_model", int, 0, low_inclusive=True),
     )
 
 
@@ -393,6 +429,15 @@ SCOUT_TOP_PREFERENCE = _settings.scout_top_preference
 SCOUT_DEFAULT_LIMIT_FLASH_LITE = _settings.scout_default_limit_flash_lite
 SCOUT_DEFAULT_LIMIT_OTHER = _settings.scout_default_limit_other
 SCOUT_LEARNED_LIMIT_DAYS = _settings.scout_learned_limit_days
+
+# [experiment]
+EXPERIMENT_ENABLED = _settings.experiment_enabled
+EXPERIMENT_ID = _settings.experiment_id
+EXPERIMENT_ARMS = _settings.experiment_arms
+EXPERIMENT_CONTROL_MODEL = _settings.experiment_control_model
+EXPERIMENT_CONTROL_FALLBACK_MODEL = _settings.experiment_control_fallback_model
+EXPERIMENT_ARM_M_MODELS = _settings.experiment_arm_m_models
+EXPERIMENT_ARM_M_DAILY_BUDGET_PER_MODEL = _settings.experiment_arm_m_daily_budget_per_model
 
 # Record versions (AGENTS.md §6), written into every record. Kept in code, not config.toml,
 # because they describe the code and settings together.

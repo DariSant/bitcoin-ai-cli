@@ -306,6 +306,56 @@ def _is_per_minute_only(error: errors.APIError) -> bool:
     return bool(ids) and all("PerMinute" in i for i in ids)
 
 
+def _execute_model_call(
+    client: genai.Client,
+    model: str,
+    prompt: str,
+    config_dict: dict | None,
+    role: str,
+    coordinator: QuotaCoordinator,
+    ticker: str,
+    utc_now: datetime,
+) -> str | None:
+    """Invoke a single model once (with retries in `_generate`), updating quota/health logs."""
+    try:
+        text = _generate(client, model, prompt, config_dict, role)
+        coordinator.record_call(model, utc_now)
+        return text
+    except errors.APIError as e:
+        if e.code in NO_FALLBACK_CODES:
+            raise
+        coordinator.record_call(model, utc_now)
+        per_minute = e.code == 429 and _is_per_minute_only(e)
+        observed_limit = _per_day_observed_limit(e) if e.code == 429 else None
+        if e.code == 429:
+            reason = "429_per_minute_quota" if per_minute else "429_daily_quota"
+        else:
+            reason = f"APIError_{e.code}"
+        err_exc: Exception = e
+        day_long = e.code == 404 or (e.code == 429 and not per_minute)
+    except Exception as e:
+        coordinator.record_call(model, utc_now)
+        observed_limit = None
+        reason = type(e).__name__
+        err_exc = e
+        day_long = False
+
+    if day_long:
+        coordinator.mark_exhausted(model, utc_now, observed_limit=observed_limit, reason=reason)
+    logging.error(f"{role}: model {model} unavailable ({reason}); cascading down tier", exc_info=err_exc)
+    storage.append_system_health({
+        "timestamp": utc_now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ticker": ticker,
+        "agent_failing": role,
+        "error_code": type(err_exc).__name__,
+        "error_message": str(err_exc),
+        "failed_model": model,
+        "reason": reason,
+    })
+    console.print(f"[yellow]⚠️ {role}: {model} unavailable ({reason}); cascading to next tier...[/yellow]")
+    return None
+
+
 def query_llm_with_quota(
     client: genai.Client,
     prompt: str,
@@ -329,45 +379,34 @@ def query_llm_with_quota(
             return None, None
         tried.add(model)
 
-        try:
-            text = _generate(client, model, prompt, config_dict, role)
-            coordinator.record_call(model, utc_now)
+        text = _execute_model_call(client, model, prompt, config_dict, role, coordinator, ticker, utc_now)
+        if text is not None:
             return text, model
-        except errors.APIError as e:
-            if e.code in NO_FALLBACK_CODES:
-                raise
-            coordinator.record_call(model, utc_now)
-            per_minute = e.code == 429 and _is_per_minute_only(e)
-            observed_limit = _per_day_observed_limit(e) if e.code == 429 else None
-            if e.code == 429:
-                reason = "429_per_minute_quota" if per_minute else "429_daily_quota"
-            else:
-                reason = f"APIError_{e.code}"
-            err_exc: Exception = e
-            # Only a used-up daily quota or a model that no longer exists rules the model out for the day.
-            # A per-minute 429 that outlasted the retries skips the model for this call only.
-            day_long = e.code == 404 or (e.code == 429 and not per_minute)
-        except Exception as e:
-            coordinator.record_call(model, utc_now)
-            observed_limit = None
-            reason = type(e).__name__
-            err_exc = e
-            day_long = False
 
-        if day_long:
-            coordinator.mark_exhausted(model, utc_now, observed_limit=observed_limit, reason=reason)
-        # Otherwise (5xx after retries, timeouts) the model is skipped for this call only, via `tried`.
-        logging.error(f"{role}: model {model} unavailable ({reason}); cascading down tier", exc_info=err_exc)
-        storage.append_system_health({
-            "timestamp": utc_now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "ticker": ticker,
-            "agent_failing": role,
-            "error_code": type(err_exc).__name__,
-            "error_message": str(err_exc),
-            "failed_model": model,
-            "reason": reason,
-        })
-        console.print(f"[yellow]⚠️ {role}: {model} unavailable ({reason}); cascading to next tier...[/yellow]")
+
+def query_llm_pinned(
+    client: genai.Client,
+    prompt: str,
+    schema_class: type | None,
+    role: str,
+    models: tuple[str, ...] | list[str],
+    coordinator: QuotaCoordinator,
+    ticker: str = "BTC/USDT:USDT",
+    now_utc: datetime | None = None,
+) -> tuple[str | None, str | None]:
+    """Call Gemini trying ONLY `models` in order (ignores daily chart and model scout roster).
+
+    Records call counts, logs token usage and health alerts, and re-raises 400/401/403 immediately.
+    """
+    utc_now = now_utc or datetime.now(timezone.utc)
+    config_dict = {"response_mime_type": "application/json", "response_schema": schema_class} if schema_class else None
+    for model in models:
+        if not model or coordinator.is_exhausted(model, utc_now):
+            continue
+        text = _execute_model_call(client, model, prompt, config_dict, role, coordinator, ticker, utc_now)
+        if text is not None:
+            return text, model
+    return None, None
 
 
 # --- Prompt payloads (the "data diet": each analyst sees only its own fields) ---
@@ -449,6 +488,8 @@ def build_skill_orchestrator_prompt(
     liq_report: dict | None,
     current_price: float,
     candidate_targets: dict | None = None,
+    *,
+    raw_liq_data: dict | None = None,
 ) -> str:
     """Skill-driven prompt for Defensive or Greedy Orchestrator synthesizing subagent reports."""
     if strategy == "defensive":
@@ -475,11 +516,18 @@ def build_skill_orchestrator_prompt(
             f"GO LONG: {allowed('long')}\n"
             f"GO SHORT: {allowed('short')}\n"
         )
-    liq_block = (
-        f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"
-        if liq_report is not None
-        else "Liquidation Heatmap Observer Report:\nDISABLED (operating in 2-subagent no-liquidation mode; ignore liquidation confluence requirements and evaluate purely on Technical + Volume/Liquidity reports).\n"
-    )
+    if liq_report is not None:
+        liq_block = f"Liquidation Heatmap Observer Report:\n{json.dumps(liq_report, indent=2)}\n"
+    elif raw_liq_data is not None:
+        liq_block = (
+            "Liquidation Heatmap Data (RAW, no observer agent):\n"
+            f"{json.dumps(raw_liq_data, indent=2)}\n"
+        )
+    else:
+        liq_block = (
+            "Liquidation Heatmap Observer Report:\n"
+            "DISABLED (operating in 2-subagent no-liquidation mode; ignore liquidation confluence requirements and evaluate purely on Technical + Volume/Liquidity reports).\n"
+        )
     return (
         f"{instructions}\n\n"
         f"--- SUB-AGENT REPORTS ---\n"

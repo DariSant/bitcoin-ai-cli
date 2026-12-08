@@ -21,7 +21,7 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
-from btc_cli import agents, config, data, ledger, liquidation, model_scout, report, storage, trade_operator
+from btc_cli import agents, config, data, experiment, ledger, liquidation, model_scout, report, storage, trade_operator
 from btc_cli.console import (
     console,
     render_execution_ticket,
@@ -508,6 +508,7 @@ def run_cycle(
     }
     strategies_free = [s for s, pos in positions.items() if pos is Position.FREE]
     failed = any(pos.failed for pos in positions.values())
+    exp_active = bool(config.EXPERIMENT_ENABLED)
 
     strategies_summary: dict[str, dict] = {}
     for s, pos in positions.items():
@@ -516,7 +517,7 @@ def run_cycle(
         elif pos.failed:
             strategies_summary[s] = {"position": pos.value.upper(), "action": "BLOCKED"}
 
-    if not strategies_free:
+    if not strategies_free and not exp_active:
         if not failed:
             console.print("[yellow]All requested strategies have open positions. Skipping AI cycle.[/yellow]")
         _write_heartbeat(
@@ -611,6 +612,22 @@ def run_cycle(
         raise typer.Exit(code=1)
 
     models_used: dict[str, str] = {}
+    control_models = (
+        (config.EXPERIMENT_CONTROL_MODEL, config.EXPERIMENT_CONTROL_FALLBACK_MODEL)
+        if exp_active
+        else None
+    )
+
+    def _call_llm(client_obj, prompt_text: str, schema_cls: type, role_name: str) -> tuple[str | None, str | None]:
+        if control_models is not None:
+            return agents.query_llm_pinned(
+                client_obj, prompt_text, schema_cls, role_name, control_models,
+                coordinator, ticker=symbol, now_utc=now,
+            )
+        return agents.query_llm_with_quota(
+            client_obj, prompt_text, schema_cls, role_name, coordinator, ticker=symbol, now_utc=now,
+        )
+
     try:
         client = agents.make_client(api_key)
 
@@ -620,9 +637,8 @@ def run_cycle(
 
         # --- Subagent 1: Technical Analyst ---
         with console.status("[bold cyan]Subagent 1 (Technical Analyst) Thinking...[/bold cyan]", spinner="dots"):
-            tech_text, tech_model = agents.query_llm_with_quota(
-                client, agents.build_skill_technical_prompt(tech_payload), agents.TechnicalSchema,
-                "subagent_technical", coordinator, ticker=symbol, now_utc=now,
+            tech_text, tech_model = _call_llm(
+                client, agents.build_skill_technical_prompt(tech_payload), agents.TechnicalSchema, "subagent_technical",
             )
         if tech_text is None or tech_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Technical Analyst.[/bold red]")
@@ -637,9 +653,8 @@ def run_cycle(
 
         # --- Subagent 2: Volume & Liquidity Analyst ---
         with console.status("[bold cyan]Subagent 2 (Volume & Liquidity) Thinking...[/bold cyan]", spinner="dots"):
-            vol_text, vol_model = agents.query_llm_with_quota(
-                client, agents.build_skill_volume_prompt(vol_payload), agents.VolumeSchema,
-                "subagent_volume", coordinator, ticker=symbol, now_utc=now,
+            vol_text, vol_model = _call_llm(
+                client, agents.build_skill_volume_prompt(vol_payload), agents.VolumeSchema, "subagent_volume",
             )
         if vol_text is None or vol_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Volume Analyst.[/bold red]")
@@ -654,9 +669,8 @@ def run_cycle(
 
         # --- Subagent 3: Liquidation Heatmap Observer (15m & 4h) ---
         with console.status("[bold cyan]Subagent 3 (Liquidation Heatmap Observer) Thinking...[/bold cyan]", spinner="dots"):
-            liq_text, liq_model = agents.query_llm_with_quota(
-                client, agents.build_skill_liquidation_prompt(liq_payload), agents.LiquidationSchema,
-                "subagent_liquidation", coordinator, ticker=symbol, now_utc=now,
+            liq_text, liq_model = _call_llm(
+                client, agents.build_skill_liquidation_prompt(liq_payload), agents.LiquidationSchema, "subagent_liquidation",
             )
         if liq_text is None or liq_model is None:
             console.print("[bold red][CRITICAL] All Gemini tiers exhausted/unreachable for Liquidation Observer.[/bold red]")
@@ -669,36 +683,46 @@ def run_cycle(
             return True
         render_liquidation_report(liq_report)
 
-        # --- Orchestrator + Operator per free strategy ---
-        for strategy in strategies_free:
+        # --- Orchestrator + Operator per strategy (arm P runs both strategies when experiment is active) ---
+        orch_strategies = ("defensive", "greedy") if exp_active else tuple(strategies_free)
+        arm_p_results: dict[str, tuple[dict | None, str | None]] = {}
+
+        for strategy in orch_strategies:
+            is_free = strategy in strategies_free
             label = strategy.capitalize()
             orch_role = f"orchestrator_{strategy}"
             orch_prompt = agents.build_skill_orchestrator_prompt(
                 strategy, tech_report, vol_report, liq_report, current_price, candidate_targets=targets,
             )
             with console.status(f"[bold cyan]Orchestrator ({label}) Thinking...[/bold cyan]", spinner="dots"):
-                orch_text, orch_model = agents.query_llm_with_quota(
-                    client, orch_prompt, agents.OrchestratorSchema, orch_role, coordinator, ticker=symbol, now_utc=now,
-                )
+                orch_text, orch_model = _call_llm(client, orch_prompt, agents.OrchestratorSchema, orch_role)
             if orch_text is None or orch_model is None:
-                failed = True
-                strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
-                storage.append_decision_record({
-                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
-                    "action": "SKIPPED_ERROR", "verdict": None, "models_used": dict(models_used),
-                })
+                arm_p_results[strategy] = (None, orch_model)
+                if is_free:
+                    failed = True
+                    strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
+                    storage.append_decision_record({
+                        "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                        "action": "SKIPPED_ERROR", "verdict": None, "models_used": dict(models_used),
+                    })
                 continue
 
             strat_models = {**models_used, orch_role: orch_model}
             models_used[orch_role] = orch_model
             orch_report = _checked_reply(orch_text, agents.OrchestratorSchema, orch_role, f"Orchestrator ({label})")
             if orch_report is None:
-                failed = True
-                strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
-                storage.append_decision_record({
-                    "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
-                    "action": "SKIPPED_ERROR", "verdict": None, "models_used": strat_models,
-                })
+                arm_p_results[strategy] = (None, orch_model)
+                if is_free:
+                    failed = True
+                    strategies_summary[strategy] = {"position": "FREE", "action": "SKIPPED_ERROR"}
+                    storage.append_decision_record({
+                        "timestamp_utc": storage.utc_iso(now), "strategy": strategy, "symbol": symbol,
+                        "action": "SKIPPED_ERROR", "verdict": None, "models_used": strat_models,
+                    })
+                continue
+
+            arm_p_results[strategy] = (orch_report, orch_model)
+            if not is_free:
                 continue
 
             title, border = (f"[{label} Orchestrator Synthesis]", "magenta" if strategy == "defensive" else "yellow")
@@ -820,6 +844,26 @@ def run_cycle(
                 "action": "OPENED", "verdict": verdict, "trade_id": trade_id,
                 "risk_reward_ratio": operator_report["risk_reward_ratio"], "models_used": strat_models,
             })
+
+        if exp_active:
+            experiment.run_experiment_arms(
+                client=client,
+                coordinator=coordinator,
+                now_utc=now,
+                symbol=symbol,
+                exchange_id=active_exchange,
+                current_price=current_price,
+                data_4h=data_4h,
+                data_15m=data_15m,
+                liq_15m=liq_15m,
+                liq_4h=liq_4h,
+                targets=targets,
+                tech_report=tech_report,
+                vol_report=vol_report,
+                liq_report=liq_report,
+                arm_p_results=arm_p_results,
+                models_used=models_used,
+            )
 
     except typer.Exit:
         raise

@@ -1,19 +1,24 @@
 """Typer commands: argument parsing and terminal output only; the work happens in pipeline.py."""
 
 import contextlib
+from datetime import datetime, timezone
 import logging
+import pathlib
 from collections.abc import Iterator
 
 import typer
 from google import genai
 from rich import box
 from rich.panel import Panel
+from rich.table import Table
 
-from btc_cli import heartbeat, pipeline, storage
+from btc_cli import config, experiment, experiment_report, heartbeat, pipeline, storage
 from btc_cli.console import console
 
 # Create the Typer app instance
 app = typer.Typer(help="Bitcoin AI CLI Tool — Autonomous Futures Paper-Trading & Telemetry")
+experiment_app = typer.Typer(help="Paired-arm paper-trading study (status, resolve, report).")
+app.add_typer(experiment_app, name="experiment")
 
 # Exit code when another run holds the lock: distinct from errors (1) and usage mistakes (2),
 # so a scheduler can tell "skipped, try next time" from "failed".
@@ -137,3 +142,82 @@ def mock_command(filename: str = typer.Argument(..., help="The mock payload file
         logging.error(f"Unexpected error in mock command: {e}", exc_info=True)
         console.print(Panel("[red]ERROR: An unexpected failure occurred. Check error.log.[/red]", title="[red]System Failure[/red]", border_style="red", box=box.ROUNDED, expand=False))
         raise typer.Exit(code=1)
+
+
+@experiment_app.command("status")
+def experiment_status_command(
+    experiment_id: str | None = typer.Option(None, "--experiment-id", help="Experiment ID (defaults to [experiment] experiment_id)."),
+):
+    """Read-only summary of recorded cycles, shadow decisions, resolved trades, arm M usage, and M-vs-P agreement."""
+    exp_id = experiment_id or config.EXPERIMENT_ID
+    exp_dir = experiment.experiment_dir(exp_id)
+    decisions = experiment.read_jsonl(exp_dir / "decisions.jsonl")
+    resolved = experiment.read_jsonl(exp_dir / "resolved.jsonl")
+    stats = experiment_report.compute_experiment_stats(decisions, resolved)
+    arm_m_state = experiment.load_arm_m_state(exp_dir, datetime.now(timezone.utc))
+
+    console.print(
+        f"\n[bold cyan]Experiment {exp_id}[/bold cyan] "
+        f"(enabled={config.EXPERIMENT_ENABLED}, cycles={stats['total_cycles']}, "
+        f"decisions={stats['total_decisions']}, resolved={stats['total_resolved']})"
+    )
+    if arm_m_state.get("counts"):
+        usage_str = ", ".join(f"{k}={v}/{config.EXPERIMENT_ARM_M_DAILY_BUDGET_PER_MODEL}" for k, v in sorted(arm_m_state["counts"].items()))
+        console.print(f"[dim]Arm M usage ({arm_m_state['date_pt']} PT): {usage_str} (cycles_run={arm_m_state['cycles_run']})[/dim]")
+    else:
+        console.print(f"[dim]Arm M usage ({arm_m_state['date_pt']} PT): 0 cycles run today[/dim]")
+
+    table = Table(title="Paired Arms Summary", box=box.ROUNDED)
+    table.add_column("Arm")
+    table.add_column("Strategy")
+    table.add_column("Cycles", justify="right")
+    table.add_column("Dir", justify="right")
+    table.add_column("Resolved", justify="right")
+    table.add_column("Mean Net R", justify="right")
+    for row in stats["arms"]:
+        mean_r_str = f"{row['mean_r']:+.3f}R" if row["mean_r"] is not None else "-"
+        table.add_row(
+            row["arm"], row["strategy"], str(row["cycles"]),
+            str(row["directional"]), str(row["resolved"]), mean_r_str,
+        )
+    if stats["arms"]:
+        console.print(table)
+    for comp in stats["comparisons"]:
+        if comp["question"] == "Q3":
+            agree = f"{comp['agreement_pct']:.1f}%" if comp["agreement_pct"] is not None else "-"
+            console.print(f"[dim]{comp['label']}: agreement={agree} ({comp['shared_cycles']} cycles)[/dim]")
+
+
+@experiment_app.command("resolve")
+def experiment_resolve_command(
+    experiment_id: str | None = typer.Option(None, "--experiment-id", help="Experiment ID to resolve."),
+    symbol: str | None = typer.Option(None, "--symbol", help="Optional symbol filter."),
+):
+    """Resolve pending shadow trades against 1m candles + ticks (idempotent)."""
+    exp_id = experiment_id or config.EXPERIMENT_ID
+    with _one_run_at_a_time("experiment-resolve"):
+        summary = experiment.resolve_shadow_trades(experiment_id=exp_id, symbol=symbol)
+    console.print(
+        f"[green]Resolved shadow trades ({exp_id}):[/green] "
+        f"checked={summary['checked']}, newly_resolved={summary['newly_resolved']}, "
+        f"still_open={summary['still_open']}, already_resolved={summary['already_resolved']}"
+    )
+
+
+@experiment_app.command("report")
+def experiment_report_command(
+    experiment_id: str | None = typer.Option(None, "--experiment-id", help="Experiment ID to summarize."),
+    output: pathlib.Path | None = typer.Option(None, "--output", "-o", help="Output HTML file path."),
+):
+    """Generate a self-contained HTML checkpoint report for the paired-arm study."""
+    exp_id = experiment_id or config.EXPERIMENT_ID
+    exp_dir = experiment.experiment_dir(exp_id)
+    decisions = experiment.read_jsonl(exp_dir / "decisions.jsonl")
+    resolved = experiment.read_jsonl(exp_dir / "resolved.jsonl")
+    stats = experiment_report.compute_experiment_stats(decisions, resolved)
+    html_text = experiment_report.render_experiment_html(stats, exp_id)
+    out_path = pathlib.Path(output) if output is not None else (exp_dir / "report.html")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(html_text, encoding="utf-8")
+    console.print(f"[green]Experiment HTML report written:[/green] {storage.display_path(out_path)}")
+    console.print(f"[dim]Cycles={stats['total_cycles']}, Decisions={stats['total_decisions']}, Resolved={stats['total_resolved']}[/dim]")

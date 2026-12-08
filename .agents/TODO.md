@@ -25,7 +25,11 @@ Live checklist for the current step (`.agents/AGENTS.md` §4). Completed items s
 
 ## Phase 6 — Oracle Cloud Deployment & `1.0` Freeze *(Next)*
 
+- [x] Experiment Layer (`TESTING_PLAN.md` §8 steps 1–4): `[experiment]` in `config.toml`, paired arms `P`/`NL`/`RAW`/`M`/`B` in `btc_cli/experiment.py`, batched idempotent `experiment resolve`, `experiment status`, standalone HTML `experiment report`, and `deploy/windows/run_experiment_resolve.cmd` (verified 2026-12-08, `305 passed`).
+- [x] Translated & documented Strategy 0.5 candidate `EST2` (`research/candidates/est2_ema_structure.{pine,md}`); kept out of frozen Strategy 0.4.
+- [ ] Schedule daily Windows shadow-trade resolution (`BTC_CLI\experiment_resolve`) and/or run R1/R2 historical replays while waiting for `eu-madrid-1` VM capacity.
 - [ ] Provision `eu-madrid-1` ARM64 VM and configure environment (`uv`, `.env`, `BTC_CLI_DATA_DIR`, timezone UTC).
-- [ ] Add `deploy/` systemd service & 30-minute timer units (`btc-cli-run.service`, `btc-cli-run.timer`) plus log rotation.
-- [ ] Add Telegram alerts and dead-man's-switch heartbeat (e.g., Healthchecks.io).
+- [ ] Add `deploy/linux/` systemd service & 30-minute timer units (`btc-cli-run.service`, `btc-cli-run.timer`, resolve, check, backup) plus log rotation.
+- [x] Dead-man's-switch heartbeat (`btc_cli/heartbeat.py` + `HEALTHCHECKS_PING_URL`).
+- [ ] Optional: add Telegram alerts.
 - [ ] Lock `strategy_version = "1.0"` only after the paper study's day-28 decision (`execution_plan/TESTING_PLAN.md`).
