@@ -42,6 +42,7 @@ TF_15M_MS = 900_000
 TF_4H_MS = 14_400_000
 DAY_MS = 86_400_000
 LIVE_CALL_PACE_SECONDS = 1.5
+MAX_CONSECUTIVE_TIER3_OUTAGES = 2
 
 TIER3_PRIMARY = "gemini-3.5-flash-lite"
 TIER3_FALLBACK = "gemini-3.1-flash-lite"
@@ -782,6 +783,7 @@ def run_evaluation(
     budget = {"used": 0, "max_calls": max_calls, "cache_hits": 0}
     exhausted_models: set[str] = set()
     pending_quota_calls = 0
+    tier3_outage_streak = 0
 
     if mode == "live":
         api_key = os.getenv("GEMINI_API_KEY")
@@ -834,10 +836,12 @@ def run_evaluation(
             parsed_subs: dict[str, dict[str, str]] = {}
             for role, prompt, schema in sub_specs:
                 try:
-                    raw_txt, _, _, _ = _call_tier3_with_cascade(
+                    raw_txt, _, hit, _ = _call_tier3_with_cascade(
                         cache_dir, sid, role, prompt,
                         client=client, schema=schema, budget=budget, exhausted_models=exhausted_models,
                     )
+                    if not hit:
+                        tier3_outage_streak = 0
                     schema_checks["total"] += 1
                     try:
                         parsed_subs[role] = agents.parse_reply(raw_txt, schema, role)
@@ -846,6 +850,12 @@ def run_evaluation(
                         parsed_subs[role] = _schema_error_subagent(role, err.reason)
                         subagent_schema_failed = True
                 except ModelQuotaError:
+                    tier3_outage_streak += 1
+                    if tier3_outage_streak >= MAX_CONSECUTIVE_TIER3_OUTAGES:
+                        raise RuntimeError(
+                            f"Stopping early: tier_3_wide unavailable for {tier3_outage_streak} consecutive calls "
+                            f"(cached {budget['used']} new calls cleanly; resume later)."
+                        )
                     subagent_quota_failed = True
                     pending_quota_calls += 1
                     parsed_subs[role] = _schema_error_subagent(role, "QUOTA_EXHAUSTED")
@@ -899,10 +909,12 @@ def run_evaluation(
                     )
                     try:
                         if m == TIER3_PRIMARY:
-                            o_txt, lat, _, used_m = _call_tier3_with_cascade(
+                            o_txt, lat, hit, used_m = _call_tier3_with_cascade(
                                 cache_dir, sid, f"orchestrator_{strat}", op,
                                 client=client, schema=agents.OrchestratorSchema, budget=budget, exhausted_models=exhausted_models,
                             )
+                            if not hit:
+                                tier3_outage_streak = 0
                         else:
                             o_txt, lat, _ = _cache_read_or_call(
                                 cache_dir, sid, f"orchestrator_{strat}", m, op,
@@ -910,6 +922,13 @@ def run_evaluation(
                             )
                             used_m = m
                     except (ModelQuotaError, errors.ServerError, TimeoutError):
+                        if m == TIER3_PRIMARY:
+                            tier3_outage_streak += 1
+                            if tier3_outage_streak >= MAX_CONSECUTIVE_TIER3_OUTAGES:
+                                raise RuntimeError(
+                                    f"Stopping early: tier_3_wide unavailable for {tier3_outage_streak} consecutive calls "
+                                    f"(cached {budget['used']} new calls cleanly; resume later)."
+                                )
                         pending_quota_calls += 1
                         per_model_orch[m] = {"status": "QUOTA_EXHAUSTED", "report": None, "latency_ms": None, "outcome": None}
                         if is_golden:

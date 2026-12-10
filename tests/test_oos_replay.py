@@ -247,3 +247,33 @@ def test_eval_no_liquidation_real_liq_and_ab_comparison_html():
     ab_html = render_report.render_ab_comparison_html(ab)
     assert "INDEPENDENT 30-DAY LIQUIDATION A/B COMPARISON" in ab_html
     assert "Interactive Side-by-Side Scenario Inspector" in ab_html
+
+
+def test_eval_live_stops_early_on_consecutive_tier3_outages(tmp_path, monkeypatch):
+    params = json.loads(PARAMS_FILE.read_text(encoding="utf-8"))
+    ds = generate_calibrated_regime(params, seed=42, n_bars=43_200, inject_events=False)
+
+    calls = {"count": 0}
+
+    def fake_cascade(*args, **kwargs):
+        calls["count"] += 1
+        raise eval_models.ModelQuotaError("tier_3_wide unavailable after cooldown rounds: HTTP 503")
+
+    monkeypatch.setattr(eval_models.agents, "make_client", lambda api_key: object())
+    monkeypatch.setattr(eval_models, "_call_tier3_with_cascade", fake_cascade)
+
+    with pytest.raises(RuntimeError, match="Stopping early: tier_3_wide unavailable for 2 consecutive calls"):
+        eval_models.run_evaluation(
+            ds,
+            mode="live",
+            count=6,
+            golden=0,
+            cadence_minutes=60,
+            seed=42,
+            max_calls=50,
+            cache_dir=tmp_path / "cache",
+            liquidation_enabled=False,
+        )
+
+    assert calls["count"] == 2
+
