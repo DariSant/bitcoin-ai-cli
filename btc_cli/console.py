@@ -3,7 +3,10 @@
 Lives outside cli.py so the pipeline and agents can print without importing the CLI.
 """
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
+import sys
+from typing import Any
 
 from rich import box
 from rich.console import Console
@@ -11,6 +14,20 @@ from rich.panel import Panel
 from rich.table import Table
 
 console = Console()
+
+
+def ensure_utf8_stdio(streams: Iterable[Any] | None = None) -> None:
+    """Reconfigure stdout/stderr to UTF-8 with replacement to prevent cp1252 crashes on Windows."""
+    targets = (sys.stdout, sys.stderr) if streams is None else streams
+    for stream in targets:
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
 
 
 def get_bias_color(bias: str) -> str:
